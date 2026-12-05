@@ -1,0 +1,52 @@
+# The Docker engine image that Macus runs as its nested build engine and image store.
+schema = 1
+
+[debian]
+version = "13"
+suite = "trixie"
+arch = "arm64"
+mirror = "https://deb.debian.org/debian"
+security_mirror = "https://security.debian.org/debian-security"
+archive_key_url = "https://ftp-master.debian.org/keys/archive-key-13.asc"
+archive_key_fingerprint = "04B54C3CDCA79751B16BC6B5225629DF75B188BD"
+security_key_url = "https://ftp-master.debian.org/keys/archive-key-13-security.asc"
+security_key_fingerprint = "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+
+[docker]
+version = "29.10.0"
+repository = "https://download.docker.com/linux/debian"
+signing_key_url = "https://download.docker.com/linux/debian/gpg"
+signer_fingerprint = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+
+# Exact pins used only when a human refreshes the lock. The lock is what a build installs.
+[docker.pins]
+"containerd.io" = "2.4.2-4~debian.13~trixie"
+"docker-buildx-plugin" = "0.39.1-1~debian.13~trixie"
+"docker-ce" = "5:29.10.0-1~debian.13~trixie"
+"docker-ce-cli" = "5:29.10.0-1~debian.13~trixie"
+
+[helper]
+repository = "upmaru/opsmaru-containers"
+# opsmaru_containers 0.3.0 (tag v0.3.0).
+commit = "5dc45090297dc700664477acf5d04fa7217df55e"
+path = "priv/exec_bridge"
+go_version = "1.25.14"
+sha256 = "b689ab9763aeff61206d020469a724b37596e1b221780b2c99a3c29f42610253"
+install_path = "/usr/local/libexec/opsmaru/exec-socket-bridge"
+
+[image]
+packages = [
+  "ca-certificates",
+  "containerd.io",
+  "dbus",
+  "docker-buildx-plugin",
+  "docker-ce",
+  "docker-ce-cli",
+  "iproute2",
+  "skopeo",
+  "systemd",
+  "systemd-resolved",
+  "systemd-sysv",
+  "umoci",
+]
+lock = "locks/engine.lock"

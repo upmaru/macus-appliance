@@ -1,0 +1,188 @@
+name: Docker engine image
+
+on:
+  workflow_dispatch:
+    inputs:
+      engine_id:
+        description: Unused engine ID, docker-engine-<Docker version>-<n>
+        type: string
+        required: true
+      commit:
+        description: Full source commit SHA
+        type: string
+        required: true
+      dry_run:
+        description: Build and check without creating a draft release
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: engine-image-${{ inputs.engine_id }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      engine_id: ${{ steps.inputs.outputs.engine_id }}
+      commit: ${{ steps.inputs.outputs.commit }}
+      helper_commit: ${{ steps.inputs.outputs.helper_commit }}
+    steps:
+      - name: Require an exact commit
+        env:
+          SOURCE_SHA: ${{ inputs.commit }}
+        run: |
+          if [[ ! "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo 'A full lowercase commit SHA is required' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Validate build configuration and inputs
+        id: inputs
+        env:
+          ENGINE_ID: ${{ inputs.engine_id }}
+          SOURCE_SHA: ${{ inputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          config=$(python3 -m scripts.engine_config --engine-id "$ENGINE_ID")
+          helper_commit=$(jq -er '.helper_commit | select(test("^[a-f0-9]{40}$"))' <<< "$config")
+          printf 'engine_id=%s\ncommit=%s\nhelper_commit=%s\n' \
+            "$ENGINE_ID" "$SOURCE_SHA" "$helper_commit" >> "$GITHUB_OUTPUT"
+
+  preflight:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # GitHub shows draft releases only to callers with push access. This job uses GETs only.
+      contents: write
+    steps:
+      - &unused-id
+        name: Refuse an existing release or tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINE_ID: ${{ needs.validate.outputs.engine_id }}
+        run: |
+          [[ "$ENGINE_ID" =~ ^docker-engine-[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]]
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -r --arg id "$ENGINE_ID" '.[] | select(.tag_name == $id) | .id')
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$ENGINE_ID" \
+            | jq -r --arg ref "refs/tags/$ENGINE_ID" '.[] | select(.ref == $ref) | .ref')
+          if [[ -n "$releases" || -n "$tags" ]]; then
+            echo "Engine ID already exists: $ENGINE_ID" >&2
+            exit 1
+          fi
+
+  build:
+    needs: [validate, preflight]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: upmaru/opsmaru-containers
+          ref: ${{ needs.validate.outputs.helper_commit }}
+          path: .integration/helper-source
+          persist-credentials: false
+      - name: Build the exec bridge helper
+        run: |
+          go version
+          python3 -B -m scripts.engine_helper \
+            --source .integration/helper-source --output .integration/exec-socket-bridge
+      - name: Install Debian bootstrap tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y mmdebstrap gnupg xz-utils
+      - name: Build and statically verify the engine image
+        env:
+          ENGINE_ID: ${{ needs.validate.outputs.engine_id }}
+          SOURCE_SHA: ${{ needs.validate.outputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          sudo python3 -B -m scripts.engine_image \
+            --engine-id "$ENGINE_ID" \
+            --helper .integration/exec-socket-bridge \
+            --source-date-epoch "$(git log -1 --format=%ct)" \
+            --repository "$GITHUB_REPOSITORY" \
+            --commit "$SOURCE_SHA" \
+            --workflow-run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --output out
+          sudo chown -R "$(id -u):$(id -g)" out
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        id: upload
+        with:
+          name: ${{ needs.validate.outputs.engine_id }}
+          path: out/
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: out
+          merge-multiple: true
+      - name: Verify the release payload
+        working-directory: out
+        env:
+          ENGINE_ID: ${{ needs.validate.outputs.engine_id }}
+          SOURCE_SHA: ${{ needs.validate.outputs.commit }}
+        run: |
+          [[ "$ENGINE_ID" =~ ^docker-engine-[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]]
+          archive="$ENGINE_ID.incus.tar.xz"
+          for asset in "$archive" SHA256SUMS "$ENGINE_ID.lock" "$ENGINE_ID.build.json"; do
+            [[ -f "$asset" && ! -L "$asset" && -s "$asset" ]]
+          done
+          test "$(stat -c '%s' "$archive")" -lt 2147483648
+          sha256sum "$archive" | cmp -s - SHA256SUMS
+          fingerprint=$(sha256sum "$archive" | cut -d ' ' -f 1)
+          lock_digest=$(sha256sum "$ENGINE_ID.lock" | cut -d ' ' -f 1)
+          jq -e --arg id "$ENGINE_ID" --arg commit "$SOURCE_SHA" --arg fingerprint "$fingerprint" \
+            --arg lock "$lock_digest" \
+            '.engine_id == $id and .commit == $commit and .incus_fingerprint == $fingerprint
+             and .lock_sha256 == $lock' \
+            "$ENGINE_ID.build.json"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/${{ needs.validate.outputs.engine_id }}.incus.tar.xz
+      - *unused-id
+      - name: Reserve the tag and create the draft release
+        if: ${{ !inputs.dry_run }}
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINE_ID: ${{ needs.validate.outputs.engine_id }}
+          SOURCE_SHA: ${{ needs.validate.outputs.commit }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$ENGINE_ID" -f "sha=$SOURCE_SHA" > /dev/null
+          gh release create "$ENGINE_ID" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --latest=false --title "$ENGINE_ID" \
+            --notes "Static build evidence only. Macus hardware acceptance is required before publication." \
+            "$ENGINE_ID.incus.tar.xz" SHA256SUMS "$ENGINE_ID.lock" "$ENGINE_ID.build.json"
