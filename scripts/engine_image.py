@@ -26,9 +26,10 @@ KEYS = {
     "docker": ("docker", "signing_key_url", "signer_fingerprint"),
 }
 SERVICES = {
-    "multi-user.target.wants": ("containerd.service", "docker.service", "systemd-networkd.service",
-                                "systemd-resolved.service"),
+    "multi-user.target.wants": ("containerd.service", "docker.service", "systemd-networkd.service"),
     "sockets.target.wants": ("docker.socket",),
+    # systemd-resolved.service is WantedBy=sysinit.target in Debian 13.
+    "sysinit.target.wants": ("systemd-resolved.service",),
 }
 EXECUTABLES = ("usr/bin/dockerd", "usr/bin/docker", "usr/bin/containerd", "usr/bin/skopeo",
                "usr/bin/umoci", "usr/libexec/docker/cli-plugins/docker-buildx")

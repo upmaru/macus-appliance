@@ -20,6 +20,15 @@ from scripts.engine_lock import check_lock, decode_lock, dpkg_installed, encode_
 from scripts.image_hygiene import check_hygiene
 
 
+def gnu_tar():
+    """package() relies on GNU tar options (--sort, --xattrs-include, --pax-option)."""
+    try:
+        result = subprocess.run(["tar", "--version"], capture_output=True, text=True)
+    except OSError:
+        return False
+    return "GNU tar" in result.stdout
+
+
 ID = "docker-engine-29.10.0-1"
 HELPER = b"exec bridge fixture\n"
 HELPER_SHA256 = hashlib.sha256(HELPER).hexdigest()
@@ -209,7 +218,7 @@ class EngineImageTest(unittest.TestCase):
         """Model `systemctl enable`: link only the units the command names, by their install target."""
         if args[:4] == ("chroot", str(self.root), "systemctl", "enable"):
             for unit in args[4:]:
-                target = "sockets.target.wants" if unit.endswith(".socket") else "multi-user.target.wants"
+                target = next(wants for wants, units in engine_image.SERVICES.items() if unit in units)
                 wants = self.root / "etc/systemd/system" / target
                 wants.mkdir(parents=True, exist_ok=True)
                 (wants / unit).symlink_to(f"/usr/lib/systemd/system/{unit}")
@@ -280,6 +289,7 @@ class EngineImageTest(unittest.TestCase):
         self.assertIn(f'serial: "{ID}"', data)
         self.assertIn("  /etc/hostname:\n    when:\n    - create\n    - copy\n    template: hostname.tpl\n", data)
 
+    @unittest.skipUnless(gnu_tar(), "packaging needs GNU tar (the Linux build host has it)")
     def test_package_is_a_unified_incus_image(self):
         (self.root / "etc").mkdir()
         (self.root / "etc/os-release").write_text("ID=debian\n")
