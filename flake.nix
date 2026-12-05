@@ -1,7 +1,7 @@
 {
   description = "Prebuilt Macus appliance images on exOS";
 
-  inputs.exos.url = "github:upmaru/exos/claude/project-thread-nf0wkj";
+  inputs.exos.url = "github:upmaru/exos/feature/exos-appliance";
   inputs.nixpkgs.follows = "exos/nixpkgs";
 
   outputs = { self, nixpkgs, exos }:
