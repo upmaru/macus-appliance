@@ -26,8 +26,8 @@ CREDENTIAL = re.compile(
 RUNNER_PATHS = (b"/home/runner/work/", b"/home/runner/_work/", b"/github/workspace/")
 
 
-def state_paths(root):
-    for pattern in STATE:
+def state_paths(root, patterns=STATE):
+    for pattern in patterns:
         parent, leaf = pattern.rsplit("/", 1)
         for directory in root.glob(parent):
             # Avoid following directory links, including absolute guest symlinks.
@@ -37,16 +37,16 @@ def state_paths(root):
             yield from directory.glob(leaf)
 
 
-def clean_image(root):
-    for path in state_paths(root):
+def clean_image(root, patterns=STATE):
+    for path in state_paths(root, patterns):
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
         else:
             path.unlink(missing_ok=True)
 
 
-def check_hygiene(root, build_paths=(), secrets=()):
-    first = next(state_paths(root), None)
+def check_hygiene(root, build_paths=(), secrets=(), patterns=STATE):
+    first = next(state_paths(root, patterns), None)
     require(first is None, f"unexpected image state: {first.relative_to(root) if first else ''}")
     literals = RUNNER_PATHS + tuple(secret.encode() for secret in secrets if secret)
     paths = tuple(os.fsencode(path) for path in build_paths)

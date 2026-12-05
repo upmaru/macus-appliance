@@ -14,6 +14,10 @@ Fresh Macus appliances used to install their kernel, ZFS and Incus packages from
 
 Published images are never deleted or replaced. A changed image always gets a new appliance ID.
 
+## Docker engine image
+
+The same workflows also build the Docker engine image that Macus runs as its nested build engine and image store: Debian 13 arm64 with Docker Engine, containerd, Buildx, skopeo, umoci and the opsmaru-containers exec bridge helper, packaged as a unified Incus image whose SHA-256 is its Incus fingerprint. See the [engine image contract](docs/engine-image.md).
+
 ## Kernel channels
 
 | Channel | Kernel and ZFS module | Alpine repository |
