@@ -150,7 +150,8 @@ def configure(root, config, keys, helper, record):
     lists = "".join(line + "\n" for line in sources(config, keys, image=True))
     install(root / "etc/apt/sources.list.d/macus-engine.list", lists.encode())
     install(root / "etc/hosts", b"127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n")
-    run("chroot", str(root), "systemctl", "enable", *SERVICES["multi-user.target.wants"],
+    units = sorted(unit for wanted in SERVICES.values() for unit in wanted)
+    run("chroot", str(root), "systemctl", "enable", *units,
         env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
     resolver = root / "etc/resolv.conf"
     resolver.unlink(missing_ok=True)

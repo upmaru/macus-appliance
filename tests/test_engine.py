@@ -206,12 +206,33 @@ class EngineImageTest(unittest.TestCase):
         (self.root / "var/log/journal").mkdir()
 
     def enable(self, *args, **_kwargs):
+        """Model `systemctl enable`: link only the units the command names, by their install target."""
         if args[:4] == ("chroot", str(self.root), "systemctl", "enable"):
-            for directory, units in engine_image.SERVICES.items():
-                wants = self.root / "etc/systemd/system" / directory
+            for unit in args[4:]:
+                target = "sockets.target.wants" if unit.endswith(".socket") else "multi-user.target.wants"
+                wants = self.root / "etc/systemd/system" / target
                 wants.mkdir(parents=True, exist_ok=True)
-                for unit in units:
-                    (wants / unit).symlink_to(f"/usr/lib/systemd/system/{unit}")
+                (wants / unit).symlink_to(f"/usr/lib/systemd/system/{unit}")
+
+    def test_configure_enables_every_required_unit(self):
+        self.fake_root()
+        with patch("scripts.engine_image.run", side_effect=self.enable) as run:
+            configure(self.root, self.config, self.keys, self.helper, self.record)
+        requested = set(run.call_args.args[4:])
+        self.assertEqual(requested, {unit for units in engine_image.SERVICES.values() for unit in units})
+
+    def test_a_unit_left_out_of_enable_fails_the_check(self):
+        self.fake_root()
+
+        def enable_without_containerd(*args, **kwargs):
+            self.enable(*(arg for arg in args if arg != "containerd.service"), **kwargs)
+
+        with patch("scripts.engine_image.run", side_effect=enable_without_containerd):
+            configure(self.root, self.config, self.keys, self.helper, self.record)
+        clean(self.root)
+        with patch("scripts.engine_image.dpkg_installed", return_value=LOCKED), \
+                self.assertRaisesRegex(ValueError, "containerd.service is not enabled"):
+            check_engine(self.root, self.config, self.lock, self.record)
 
     def test_configure_clean_and_check(self):
         self.fake_root()
