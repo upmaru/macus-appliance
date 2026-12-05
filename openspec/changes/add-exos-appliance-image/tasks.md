@@ -3,7 +3,7 @@
 ## 1. exOS base (upmaru/exos)
 
 - [x] 1.1 Add `nixosModules.vz-guest` and a `vz-image` package; verify the image boots under QEMU UEFI in a NixOS test (UKI through systemd-boot, root growth, DHCPv4 on `eth0`, exOS runtime, no SSH).
-- [ ] 1.2 Merge the exOS change and repin `flake.lock` to the merged commit.
+- [x] 1.2 Merge the exOS change and repin `flake.lock` to the merged commit.
 
 ## 2. Appliance flake
 
