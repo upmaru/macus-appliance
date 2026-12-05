@@ -80,6 +80,8 @@ in
       wantedBy = lib.mkForce [ ];
       requires = [ "tama-storage.service" ];
       after = [ "tama-storage.service" ];
+      # Macus's incus guard owns the bounded restart policy and its crash evidence.
+      serviceConfig.Restart = lib.mkForce "no";
     };
     systemd.sockets.incus = guarded // {
       wantedBy = lib.mkForce [ ];

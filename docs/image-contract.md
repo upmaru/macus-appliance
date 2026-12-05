@@ -85,7 +85,7 @@ NixOS keeps unit files in the store, so the image carries the units and Macus's 
 | `tama-bootstrap.service` | `/bin/sh /usr/local/libexec/tama-bootstrap.sh` | Every boot after `cloud-final.service`, when the script exists |
 | `tama-storage.service` | `tama-storage.sh`; stop runs `tama-storage.sh stop` | Every boot when `/var/lib/tama-guest/enabled` exists, before Incus |
 | `tama-bridge.service` | `tama-incus-guard.sh ensure`, then `python3 tama-bridge.py` | When the marker exists, after storage and Incus |
-| `incus.socket`, `incus.service`, `incus-startup.service` | The NixOS Incus module | When the marker exists. Nothing else starts them |
+| `incus.socket`, `incus.service`, `incus-startup.service` | The NixOS Incus module | When the marker exists. Nothing else starts them, and systemd never restarts `incus.service`: Macus's guard owns bounded restarts |
 
 The bootstrap writes `/var/lib/tama-guest/enabled` after it verifies the image, then starts `tama-storage.service`. Units send output to the journal and to `hvc0`, which Macus reads as `serial.log`. Macus's user-data for an exOS image therefore needs no `runcmd`.
 
