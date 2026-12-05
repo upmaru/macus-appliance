@@ -19,6 +19,8 @@ let
   };
 in
 {
+  imports = [ ./no-test-keys.nix ];
+
   options.macus.appliance = {
     channel = lib.mkOption {
       type = lib.types.enum (builtins.attrNames channels);

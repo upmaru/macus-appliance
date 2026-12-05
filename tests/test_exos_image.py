@@ -8,7 +8,7 @@ import unittest
 import uuid
 
 from scripts.exos_image import ROOT_TYPE_ARM64, check_manifest, dump_root, gpt_partitions
-from scripts.exos_image import parse_record, read_root_file, root_partition
+from scripts.exos_image import parse_record, read_root_file, remove_tree, root_partition
 
 
 SYSTEM = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-nixos-system-tama-incus-26.05"
@@ -130,6 +130,21 @@ class RecordTest(unittest.TestCase):
         ):
             with self.subTest(manifest=manifest), self.assertRaises(ValueError):
                 check_manifest(manifest, fields)
+
+
+class RemoveTreeTest(unittest.TestCase):
+    def test_removes_a_root_with_read_only_store_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "root"
+            unit = root / "nix/store/00x1-unit-systemd-timesyncd.service"
+            unit.mkdir(parents=True)
+            (unit / "timesyncd.service").write_text("[Unit]\n")
+            (root / "etc").mkdir()
+            (root / "etc/link").symlink_to("/nix/store")
+            for path in (unit, unit.parent, unit.parent.parent):
+                path.chmod(0o555)
+            remove_tree(root)
+            self.assertFalse(root.exists())
 
 
 if __name__ == "__main__":

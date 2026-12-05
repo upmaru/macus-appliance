@@ -119,6 +119,17 @@ def dump_root(disk, partition, target):
                    check=True, capture_output=True)
 
 
+def remove_tree(path):
+    """Remove a dumped root: its Nix store directories are read-only, as in the image."""
+    for parent, dirs, _ in os.walk(path):
+        for name in dirs:
+            directory = Path(parent) / name
+            if not directory.is_symlink():
+                directory.chmod(0o755)
+    path.chmod(0o755)
+    shutil.rmtree(path)
+
+
 def nix(subcommand, *args, capture=True):
     """Run a flake command against the reviewed lock: inputs that are missing or
     out of date fail the build instead of being resolved anew, as in CI."""
@@ -171,7 +182,7 @@ def build(channel, appliance_id, repository, commit, workflow_run_url, output):
         require((root / fields["system_path"].lstrip("/")).is_dir(), "image lacks its system")
         require(not (root / "etc/hostid").exists(), "image root carries /etc/hostid")
         check_hygiene(root, build_paths=(str(ROOT), str(work)))
-        shutil.rmtree(root)
+        remove_tree(root)
 
         report = {
             "appliance_id": appliance_id,
