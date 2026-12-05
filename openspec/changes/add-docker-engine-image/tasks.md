@@ -6,6 +6,7 @@
 - [x] 1.2 Add the Debian lock format, the installed-set reader over the image's dpkg database, and the lock refresh (`python -m scripts.engine_lock`); verify canonical form, epochs and tildes, and refusal of a lock without a top-level package or for another Docker version.
 - [x] 1.3 Add the dispatch-only, read-only `engine-lock.yml` that uploads a proposed lock; verify with actionlint.
 - [ ] 1.4 With user authorization, dispatch `engine-lock.yml` (or run the refresh on another Linux arm64 host), review the proposed lock and commit it as `locks/engine.lock`.
+  - Proposed on 2026-12-05 by `scripts.engine_lock` on a local OrbStack Ubuntu 24.04 arm64 machine (`engine-lock.yml` cannot be dispatched before this change is on `develop`): 153 packages, SHA-256 `907db5092220e07548e8451be0c740152d9b049d8c8e64435a7385a273b8b5c1`, Docker 29.10.0, containerd.io 2.4.2-4, Buildx 0.39.1, skopeo 1.18.0+ds1-1+b5, umoci 0.4.7+ds-4+b10, systemd 257.13-1~deb13u1. Committed to the PR for human review.
 
 ## 2. Build
 
