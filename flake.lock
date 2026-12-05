@@ -14,7 +14,7 @@
       },
       "original": {
         "owner": "upmaru",
-        "ref": "feature/exos-appliance",
+        "ref": "develop",
         "repo": "exos",
         "type": "github"
       }
