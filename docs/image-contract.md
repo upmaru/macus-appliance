@@ -1,8 +1,12 @@
-# Appliance image contract, format 1
+# Appliance image contract
+
+Alpine images use format 1. exOS images use [format 2](#format-2-exos-images).
+
+## Format 1 (Alpine images)
 
 Macus pins an appliance archive and its raw disk by digest. It supplies the expected record through its NoCloud seed and checks the record and installed manifest at first boot.
 
-## Records in the image
+### Records in the image
 
 `/etc/macus-appliance-image` contains exactly these seven ASCII lines in order. Each line ends in LF, including the last one.
 
@@ -24,7 +28,7 @@ The installed manifest is the image's `apk info -v` output sorted with `LC_ALL=C
 
 Changes to these keys, their order, the manifest rule, or either file location require a new format number and a coordinated Macus change.
 
-## Release assets
+### Release assets
 
 | File | Contents |
 | --- | --- |
@@ -46,3 +50,54 @@ The build report contains the following fields.
 | `repository`, `commit`, `workflow_run_url` | Source repository, build commit, and GitHub Actions run |
 
 GitHub associates a build provenance attestation with the archive. The Macus catalog's pinned digests govern runtime trust.
+
+## Format 2 (exOS images)
+
+exOS images are NixOS systems built from `flake.nix` with exOS as an input. IDs have the form `exos-<NixOS release>-<channel>-<release>`, such as `exos-26.05-lts-1`. `nix/channels.nix` holds each channel's release number, and the build refuses an ID that differs from what the flake builds.
+
+### Records in the image
+
+`/etc/macus-appliance-image` contains exactly these eight ASCII lines in order, each ending in LF.
+
+```text
+format=2
+appliance_id=<id>
+channel=<lts|stable>
+base=exos
+nixos_release=<major.minor>
+system_path=/nix/store/<hash>-nixos-system-tama-incus-<version>
+closure_sha256=<lowercase SHA-256>
+kernel_release=<release>
+```
+
+The manifest is every store path in the closure of `system_path`, one per line, sorted with `LC_ALL=C`, without duplicates, each line ending in LF. `closure_sha256` covers those exact bytes, which are also the release's `<id>.manifest`. Store paths are addressed by the hash of their inputs, so a guest proves it booted the recorded closure by comparing `readlink /run/current-system` with `system_path`.
+
+`kernel_release` is the kernel's `uname -r`, such as `6.18.65`. `/etc/tama-zfs-qualified-kernel` contains the same value followed by LF.
+
+Both records live on the root partition outside the Nix store. NixOS writes `/etc/hostid` at activation: every exOS root uses host ID `00000000`, which ZFS treats as no host ID, so pools move between Alpine and exOS roots without a forced import.
+
+### Guest unit contract v1
+
+NixOS keeps unit files in the store, so the image carries the units and Macus's seed carries the scripts they run.
+
+| Unit | Runs | Starts |
+| --- | --- | --- |
+| `tama-bootstrap.service` | `/bin/sh /usr/local/libexec/tama-bootstrap.sh` | Every boot after `cloud-final.service`, when the script exists |
+| `tama-storage.service` | `tama-storage.sh`; stop runs `tama-storage.sh stop` | Every boot when `/var/lib/tama-guest/enabled` exists, before Incus |
+| `tama-bridge.service` | `tama-incus-guard.sh ensure`, then `python3 tama-bridge.py` | When the marker exists, after storage and Incus |
+| `incus.socket`, `incus.service`, `incus-startup.service` | The NixOS Incus module | When the marker exists. Nothing else starts them, and systemd never restarts `incus.service`: Macus's guard owns bounded restarts |
+
+The bootstrap writes `/var/lib/tama-guest/enabled` after it verifies the image, then starts `tama-storage.service`. Units send output to the journal and to `hvc0`, which Macus reads as `serial.log`. Macus's user-data for an exOS image therefore needs no `runcmd`.
+
+### Release assets
+
+The asset names and archive rules are the same as format 1. The build report holds these fields.
+
+| Fields | Meaning |
+| --- | --- |
+| `appliance_id`, `channel`, `base`, `nixos_release` | Image identity |
+| `system_path`, `closure_sha256`, `manifest_sha256` | System closure. The two digests are equal |
+| `kernel_release`, `zfs_version`, `incus_version` | Kernel, ZFS and Incus versions |
+| `flake_lock_sha256`, `inputs` | Digest of `flake.lock` and the locked exOS and nixpkgs revisions |
+| `raw_bytes`, `raw_sha256`, `archive_bytes`, `archive_sha512` | Exact sizes and digests of the output image |
+| `repository`, `commit`, `workflow_run_url` | Source repository, build commit, and GitHub Actions run |

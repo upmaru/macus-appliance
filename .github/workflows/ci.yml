@@ -48,3 +48,22 @@ jobs:
         env:
           APPLIANCE_APK_FIXTURES: '1'
         run: python3 -m unittest discover -s tests -v
+
+  nix:
+    name: exOS appliance evaluation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Evaluate both channels without building
+        run: |
+          nix eval --json --no-update-lock-file .#appliances | tee appliances.json
+          jq -e '.lts.id | test("^exos-[0-9]+\\.[0-9]+-lts-[1-9][0-9]*$")' appliances.json
+          jq -e '.stable.id | test("^exos-[0-9]+\\.[0-9]+-stable-[1-9][0-9]*$")' appliances.json
+          for channel in lts stable; do
+            nix eval --raw --no-update-lock-file ".#packages.aarch64-linux.exos-$channel.drvPath"
+            echo
+          done

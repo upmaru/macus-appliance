@@ -22,6 +22,21 @@ Keep **dry run** enabled to build and check the image, attest the archive, and r
 
 The Linux arm64 runner mounts and modifies a verified raw disk without booting it. Static checks cover the exact installed package set, Limine selection, the kernel, initramfs and ZFS module, the image records, and hygiene. See [the image contract](image-contract.md) for the assets and digest rules.
 
+## Build an exOS image
+
+The exOS images come from `flake.nix`. `flake.lock` pins exOS and, through it, nixpkgs; a human reviews every lock change. Two channels share that pin:
+
+| Channel | Kernel | ZFS | Incus |
+| --- | --- | --- | --- |
+| `lts` | `linuxPackages` (6.18 LTS) | `zfs_2_4` | `incus-lts` |
+| `stable` | `linuxPackages_latest` (7.3) | 2.4.5 from `nix/zfs.nix` | `incus` |
+
+Before building a changed image, bump the channel's `release` in `nix/channels.nix`. Run **exOS appliance image** manually with the channel, a full reviewed source commit SHA and the ID the flake builds, such as `exos-26.05-lts-1`. Check the ID locally with `nix eval --json .#appliances`. Dry runs and draft releases work as for Alpine images.
+
+The workflow builds the disk with systemd-repart on `ubuntu-24.04-arm`, reads the records out of the root partition with `debugfs`, checks them against the manifest, dumps the root file system for the hygiene checks and packages the same assets. It does not boot the image.
+
+Delete `nix/zfs.nix` and use `zfs_2_4` for `stable` once nixpkgs packages ZFS 2.4.5 or later.
+
 ## Qualify and publish
 
 Record the draft's run URL, archive and raw digests, and installed manifest for the Macus handoff. Use authenticated `gh release download <id> --repo upmaru/macus-appliance` to acquire the private draft assets. Macus tests the exact draft image through its opt-in hardware acceptance on isolated state and records boot, storage, ZFS and relay evidence.

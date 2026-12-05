@@ -1,0 +1,50 @@
+{
+  "nodes": {
+    "exos": {
+      "inputs": {
+        "nixpkgs": "nixpkgs"
+      },
+      "locked": {
+        "lastModified": 1796477391,
+        "narHash": "sha256-Uw/oHBF3gPhsXcbzhyUOg3NyC8F8gHs7V+qWYSjR4+8=",
+        "owner": "upmaru",
+        "repo": "exos",
+        "rev": "698d0c845e7da80d27c56cf1668999574a0f08f0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "upmaru",
+        "ref": "develop",
+        "repo": "exos",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795963614,
+        "narHash": "sha256-n1a5xx+EsopmJXtW7iCKm/ZdWxndx4FJT8ZFpGbvkXo=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9aa1957a97793db1ac0df0b9f6a9d1da286a24f9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "exos": "exos",
+        "nixpkgs": [
+          "exos",
+          "nixpkgs"
+        ]
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
