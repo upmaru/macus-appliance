@@ -119,8 +119,11 @@ def dump_root(disk, partition, target):
                    check=True, capture_output=True)
 
 
-def nix(*args, capture=True):
-    command = ["nix", "--extra-experimental-features", "nix-command flakes", *args]
+def nix(subcommand, *args, capture=True):
+    """Run a flake command against the reviewed lock: inputs that are missing or
+    out of date fail the build instead of being resolved anew, as in CI."""
+    command = ["nix", "--extra-experimental-features", "nix-command flakes", subcommand,
+               "--no-update-lock-file", *args]
     result = subprocess.run(command, cwd=ROOT, check=True, text=True,
                             capture_output=capture)
     return result.stdout if capture else None
