@@ -11,6 +11,8 @@
 - [x] 2.2 Write image record format 2 and the closure manifest; verify the record shape and manifest rule against golden fixtures.
 - [ ] 2.3 Build both channels on Linux arm64 and record the closure and image sizes in design.md.
 
+- [ ] 2.4 Remove the Incus socket's default sockets-target ordering while explicitly retaining its shutdown edges and storage prerequisite. Verify the evaluated units in both channels and bump the revised images to release 2.
+
 ## 3. Static checks and packaging
 
 - [x] 3.1 Read the records and root file system from the GPT disk without mounting it; verify against a synthetic disk.
