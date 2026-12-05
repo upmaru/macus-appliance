@@ -64,6 +64,6 @@ jobs:
           jq -e '.lts.id | test("^exos-[0-9]+\\.[0-9]+-lts-[1-9][0-9]*$")' appliances.json
           jq -e '.stable.id | test("^exos-[0-9]+\\.[0-9]+-stable-[1-9][0-9]*$")' appliances.json
           for channel in lts stable; do
-            nix eval --raw --no-update-lock-file ".#exos-$channel.drvPath"
+            nix eval --raw --no-update-lock-file ".#packages.aarch64-linux.exos-$channel.drvPath"
             echo
           done

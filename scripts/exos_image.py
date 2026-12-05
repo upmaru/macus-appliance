@@ -143,9 +143,9 @@ def build(channel, appliance_id, repository, commit, workflow_run_url, output):
     facts = json.loads(nix("eval", "--json", f".#appliances.{channel}"))
     require(facts["id"] == appliance_id,
             f"flake builds {facts['id']}; bump the channel release in nix/channels.nix")
-    image_out = Path(nix("build", "--no-link", "--print-out-paths", f".#exos-{channel}").strip())
+    image_out = Path(nix("build", "--no-link", "--print-out-paths", f".#packages.aarch64-linux.exos-{channel}").strip())
     record_out = Path(nix("build", "--no-link", "--print-out-paths",
-                          f".#exos-{channel}-record").strip())
+                          f".#packages.aarch64-linux.exos-{channel}-record").strip())
     record = (record_out / "record").read_bytes()
     manifest = (record_out / "manifest").read_bytes()
     fields = parse_record(record)
