@@ -1,0 +1,47 @@
+name: Docker engine lock proposal
+
+# Resolves a proposed engine lock on a Linux arm64 runner and uploads it for a human to review
+# and commit. It writes nothing to the repository and builds no image.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full source commit SHA
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Require an exact commit
+        env:
+          SOURCE_SHA: ${{ inputs.commit }}
+        run: |
+          if [[ ! "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo 'A full lowercase commit SHA is required' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Install Debian bootstrap tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y mmdebstrap gnupg
+      - name: Resolve the proposed lock
+        run: |
+          mkdir proposal
+          sudo python3 -B -m scripts.engine_lock --output proposal/engine.lock
+          git diff --no-index -- locks/engine.lock proposal/engine.lock || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: engine-lock-proposal
+          path: proposal/engine.lock
+          if-no-files-found: error
