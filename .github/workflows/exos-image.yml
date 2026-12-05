@@ -99,6 +99,10 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.commit }}
           persist-credentials: false
+      - name: Allow user namespaces for systemd-repart
+        # Ubuntu 24.04 blocks unprivileged user namespaces with AppArmor; the NixOS
+        # image builder runs systemd-repart under unshare inside the Nix sandbox.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Install image inspection tools
         run: |
