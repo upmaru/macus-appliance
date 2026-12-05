@@ -32,7 +32,7 @@ SERVICES = {
     "sysinit.target.wants": ("systemd-resolved.service",),
 }
 EXECUTABLES = ("usr/bin/dockerd", "usr/bin/docker", "usr/bin/containerd", "usr/bin/skopeo",
-               "usr/bin/umoci", "usr/libexec/docker/cli-plugins/docker-buildx")
+               "usr/bin/udevadm", "usr/bin/umoci", "usr/libexec/docker/cli-plugins/docker-buildx")
 # Debian state that must not ship. /etc/machine-id is kept as an empty file, which systemd fills
 # on first boot, and /var/log keeps its directories (for example the persistent journal).
 STATE = (
@@ -44,6 +44,7 @@ STATE = (
     "home/*/.ssh/authorized_keys*", "tmp/*", "var/tmp/*", "etc/docker/key.json",
     "var/lib/docker/*", "var/lib/containerd/*", "etc/apt/apt.conf.d/99mmdebstrap",
 )
+NETWORK_CONFIG = "etc/systemd/network/10-eth0.network"
 NETWORK = "[Match]\nName=eth0\n\n[Network]\nDHCP=yes\n"
 HOSTS = """127.0.0.1\tlocalhost
 127.0.1.1\t{{ instance.name }}
@@ -145,7 +146,7 @@ def configure(root, config, keys, helper, record):
     for parent in reversed(target.relative_to(root).parents[:-1]):
         (root / parent).mkdir(mode=0o755, exist_ok=True)
     install(target, helper.read_bytes(), 0o755)
-    install(root / "etc/systemd/network/10-eth0.network", NETWORK.encode())
+    install(root / NETWORK_CONFIG, NETWORK.encode())
     for name in KEYS:
         install(root / f"etc/apt/keyrings/{name}.gpg", (keys / f"{name}.gpg").read_bytes())
     lists = "".join(line + "\n" for line in sources(config, keys, image=True))
@@ -177,6 +178,9 @@ def check_engine(root, config, lock_data, record):
     for name in EXECUTABLES:
         path = root / name
         require(path.is_file() and os.access(path, os.X_OK), f"missing executable /{name}")
+    network = root / NETWORK_CONFIG
+    require(network.is_file() and network.read_bytes() == NETWORK.encode(),
+            "eth0 DHCP configuration is missing or changed")
     helper = root / config["helper"]["install_path"].lstrip("/")
     verify_helper(helper, config)
     require(helper.stat().st_mode & 0o7777 == 0o755 and helper.stat().st_uid == 0, "helper must be root 0755")

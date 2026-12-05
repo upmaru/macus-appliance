@@ -42,7 +42,7 @@ The build job checks out `upmaru/opsmaru-containers` at `helper.commit` (git ver
 
 ### 4. Image contents and first boot
 
-- `systemd-networkd` with DHCP on `eth0`, `systemd-resolved` with `/etc/resolv.conf` linked to its stub. Incus templates write `/etc/hostname` and `/etc/hosts` on create and copy.
+- `systemd-networkd` uses udev to initialize the Incus `eth0` link, then obtains a DHCP lease. `systemd-resolved` serves the stub linked from `/etc/resolv.conf`. Incus templates write `/etc/hostname` and `/etc/hosts` on create and copy. In `docker-engine-29.10.0-1`, the absent udev package left `eth0` pending and dockerd waiting for network-online. On an isolated Incus 7.0.2 system container, adding the signed Debian `udev` and `libkmod2` packages made the next boot acquire a lease and start dockerd without a static address. The build checks for `udevadm` and the DHCP configuration before packaging.
 - `docker.service`, `docker.socket` and `containerd.service` enabled offline. No `daemon.json`: Macus passes nothing to dockerd, and the bridge dials `/run/docker.sock`.
 - `/etc/machine-id` is empty, so systemd generates one on first boot. No apt lists or caches, no log files (directories such as `/var/log/journal` stay), no `/var/lib/docker` state, no SSH, no host paths. `/etc/apt/sources.list.d/macus-engine.list` and `/etc/apt/keyrings` keep the same pinned sources for an operator who wants to inspect the engine. Macus never runs apt in it.
 

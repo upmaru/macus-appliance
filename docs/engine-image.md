@@ -8,7 +8,7 @@ Macus runs its nested Docker engine (image store, builds, pulls and pushes) in a
 - Docker Engine, CLI, containerd and the Buildx plugin from Docker's Debian repository, at the pins in `engine.toml`.
 - `skopeo` and `umoci` from Debian, used by opsmaru-containers' native engine to hand built images to Incus.
 - The opsmaru-containers exec bridge helper at `/usr/local/libexec/opsmaru/exec-socket-bridge`, root-owned, mode 0755. dockerd listens on `/run/docker.sock`.
-- `systemd`, `systemd-networkd` (DHCP on `eth0`) and `systemd-resolved`. `docker.service`, `docker.socket` and `containerd.service` are enabled.
+- `systemd`, udev, `systemd-networkd` (DHCP on `eth0`) and `systemd-resolved`. `docker.service`, `docker.socket` and `containerd.service` are enabled.
 - An empty `/etc/machine-id`. No SSH, apt lists or caches, log files or Docker state.
 
 Macus must create the instance with `security.nesting=true`, which `Opsmaru.Containers.Nested.Spec` sets.

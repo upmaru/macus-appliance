@@ -25,3 +25,9 @@
 - [x] 4.1 Run the unit tests, lint, actionlint and `mise exec -- openspec validate --all --strict --no-interactive`.
 - [ ] 4.2 With user authorization, after this change is on `develop`, dispatch `engine-image.yml` with `dry_run` for the committed lock and record the run, fingerprint and archive size. CI success is not boot evidence.
 - [ ] 4.3 With user authorization, dispatch `docker-engine-29.10.0-1` without `dry_run` and hand the draft release to Macus (its tasks 2.1 and 2.2). Do not publish the release.
+
+## 5. Engine DHCP correction
+
+- [x] 5.1 Lock `udev` and its new dependency and add static checks for `udevadm` and the `eth0` DHCP configuration. Verify refusal of both missing prerequisites with fixture tests.
+- [ ] 5.2 Dry-run the corrected build with ID `docker-engine-29.10.0-2`; record the exact installed lock and archive fingerprint.
+- [ ] 5.3 With user authorization, qualify the rebuilt engine in a disposable Incus project and confirm it gets a DHCP lease and starts dockerd without changes to the instance's network configuration.

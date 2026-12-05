@@ -45,6 +45,7 @@ LOCKED = {
     "systemd": "257.9-1~deb13u1",
     "systemd-resolved": "257.9-1~deb13u1",
     "systemd-sysv": "257.9-1~deb13u1",
+    "udev": "257.9-1~deb13u1",
     "umoci": "0.4.7+ds-4+b9",
 }
 
@@ -119,6 +120,7 @@ class EngineConfigTest(unittest.TestCase):
             "helper digest": set_value("helper", "sha256", "0" * 64),
             "helper path": set_value("helper", "install_path", "/opt/../usr/bin/bridge"),
             "missing skopeo": lambda data: data["image"]["packages"].remove("skopeo"),
+            "missing udev": lambda data: data["image"]["packages"].remove("udev"),
             "unsorted": lambda data: data["image"]["packages"].reverse(),
             "lock outside": set_value("image", "lock", "../engine.lock"),
             "unknown key": set_value("image", "extra", "value"),
@@ -277,6 +279,24 @@ class EngineImageTest(unittest.TestCase):
         with patch("scripts.engine_image.dpkg_installed", return_value=LOCKED), \
                 self.assertRaisesRegex(ValueError, "docker.socket is not enabled"):
             check_engine(self.root, self.config, self.lock, self.record)
+
+    def test_check_refuses_missing_dhcp_prerequisites(self):
+        self.fake_root()
+        with patch("scripts.engine_image.run", side_effect=self.enable):
+            configure(self.root, self.config, self.keys, self.helper, self.record)
+        clean(self.root)
+        for name, message in (("usr/bin/udevadm", "missing executable /usr/bin/udevadm"),
+                              (engine_image.NETWORK_CONFIG, "eth0 DHCP configuration is missing or changed")):
+            with self.subTest(name=name):
+                path = self.root / name
+                original = path.with_suffix(".original")
+                path.rename(original)
+                try:
+                    with patch("scripts.engine_image.dpkg_installed", return_value=LOCKED), \
+                            self.assertRaisesRegex(ValueError, message):
+                        check_engine(self.root, self.config, self.lock, self.record)
+                finally:
+                    original.rename(path)
 
     def test_dirty_state_is_found(self):
         self.fake_root()

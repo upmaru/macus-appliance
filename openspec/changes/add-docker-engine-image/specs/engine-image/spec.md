@@ -4,11 +4,11 @@
 
 ### Requirement: Engine configuration and lock
 
-The Docker engine image SHALL be defined by one reviewed `engine.toml` in a versioned schema and one lock, `locks/engine.lock`, of sorted LF-terminated `name=version` lines covering every installed package. The configuration SHALL pin Debian 13 (`trixie`) arm64, the official Debian `main` repositories for `trixie`, `trixie-updates` and `trixie-security`, Docker's Debian `trixie stable` repository, the HTTPS URL and fingerprint of each repository's signing key, the Docker version, the helper's source commit, Go version, SHA-256 and install path, and the top-level packages, which SHALL include Docker Engine, its CLI, containerd, the Buildx plugin, skopeo, umoci and systemd. The lock SHALL contain every top-level package and Docker at the configured version. A lock SHALL change only through a human-reviewed refresh. CI MAY propose a lock as a workflow artifact but MUST NOT commit one.
+The Docker engine image SHALL be defined by one reviewed `engine.toml` in a versioned schema and one lock, `locks/engine.lock`, of sorted LF-terminated `name=version` lines covering every installed package. The configuration SHALL pin Debian 13 (`trixie`) arm64, the official Debian `main` repositories for `trixie`, `trixie-updates` and `trixie-security`, Docker's Debian `trixie stable` repository, the HTTPS URL and fingerprint of each repository's signing key, the Docker version, the helper's source commit, Go version, SHA-256 and install path, and the top-level packages, which SHALL include Docker Engine, its CLI, containerd, the Buildx plugin, skopeo, umoci, systemd and udev. The lock SHALL contain every top-level package and Docker at the configured version. A lock SHALL change only through a human-reviewed refresh. CI MAY propose a lock as a workflow artifact but MUST NOT commit one.
 
 #### Scenario: Invalid configuration
 
-- **WHEN** `engine.toml` has a missing or unknown key, another Debian release or architecture, an unofficial repository, a malformed fingerprint, a non-HTTPS key URL, a Docker pin for another version, a helper from another repository or with a short commit, or omits skopeo or umoci
+- **WHEN** `engine.toml` has a missing or unknown key, another Debian release or architecture, an unofficial repository, a malformed fingerprint, a non-HTTPS key URL, a Docker pin for another version, a helper from another repository or with a short commit, or omits skopeo, umoci or udev
 - **THEN** the build fails before downloading anything
 
 #### Scenario: Lock for another Docker version
@@ -18,7 +18,7 @@ The Docker engine image SHALL be defined by one reviewed `engine.toml` in a vers
 
 ### Requirement: Engine build
 
-The build SHALL run on Linux arm64 without booting the image. It SHALL keep each signing key only if the downloaded file holds exactly one primary key with the pinned fingerprint, bind each repository to its own key, and install exactly the lock. It SHALL install the exec bridge helper only if its SHA-256 equals the configured digest, root-owned with mode 0755 at the configured path, after building it from the pinned commit with the library's recipe. It SHALL enable dockerd, its socket, containerd, `systemd-networkd` with DHCP on `eth0` and `systemd-resolved`. It SHALL fail without producing artifacts when a key, the helper or the installed set does not match, a service is not enabled, or a required executable is missing. The image MUST NOT contain a machine ID (an empty `/etc/machine-id` is required), SSH host keys, apt lists or caches, log files, Docker or containerd state, credentials or build host paths.
+The build SHALL run on Linux arm64 without booting the image. It SHALL keep each signing key only if the downloaded file holds exactly one primary key with the pinned fingerprint, bind each repository to its own key, and install exactly the lock. It SHALL install the exec bridge helper only if its SHA-256 equals the configured digest, root-owned with mode 0755 at the configured path, after building it from the pinned commit with the library's recipe. It SHALL enable dockerd, its socket, containerd, `systemd-networkd` with DHCP on `eth0` and `systemd-resolved`. It SHALL include the udev executable and check the exact DHCP network configuration before packaging. It SHALL fail without producing artifacts when a key, the helper or the installed set does not match, a service is not enabled, or a required executable is missing. The image MUST NOT contain a machine ID (an empty `/etc/machine-id` is required), SSH host keys, apt lists or caches, log files, Docker or containerd state, credentials or build host paths.
 
 #### Scenario: Locked build
 
@@ -29,6 +29,11 @@ The build SHALL run on Linux arm64 without booting the image. It SHALL keep each
 
 - **WHEN** a locked version is unavailable or the installed set differs from the lock
 - **THEN** the build fails and produces no image or release
+
+#### Scenario: Missing DHCP prerequisites
+
+- **WHEN** the image lacks `udevadm` or the expected DHCP configuration for `eth0`
+- **THEN** the static build fails before packaging the image
 
 #### Scenario: Wrong helper or key
 
