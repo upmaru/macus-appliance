@@ -1,0 +1,27 @@
+# Tasks
+
+## 1. exOS base (upmaru/exos)
+
+- [x] 1.1 Add `nixosModules.vz-guest` and a `vz-image` package; verify the image boots under QEMU UEFI in a NixOS test (UKI through systemd-boot, root growth, DHCPv4 on `eth0`, exOS runtime, no SSH).
+- [ ] 1.2 Merge the exOS change and repin `flake.lock` to the merged commit.
+
+## 2. Appliance flake
+
+- [x] 2.1 Add `flake.nix`, `nix/appliance.nix`, `nix/channels.nix` and `nix/zfs.nix`; verify both channels evaluate for `aarch64-linux` with the expected kernel, ZFS and Incus versions.
+- [x] 2.2 Write image record format 2 and the closure manifest; verify the record shape and manifest rule against golden fixtures.
+- [ ] 2.3 Build both channels on Linux arm64 and record the closure and image sizes in design.md.
+
+## 3. Static checks and packaging
+
+- [x] 3.1 Read the records and root file system from the GPT disk without mounting it; verify against a synthetic disk.
+- [x] 3.2 Reuse the hygiene checks and asset packaging; verify the release job checks `base`, `manifest_sha256` and `closure_sha256`.
+
+## 4. Workflow
+
+- [x] 4.1 Add `exos-image.yml` (dispatch only, SHA-pinned actions, draft releases only) and a CI evaluation job.
+- [ ] 4.2 Run a dry run for each channel with user authorization.
+
+## 5. Macus hand-off (upmaru/macus)
+
+- [ ] 5.1 Macus accepts format 2 records and `exos-` IDs, delivers a systemd flavor of the guest helpers and verifies host ID 0.
+- [ ] 5.2 Macus hardware acceptance on Apple Silicon for both channels, including an Alpine-to-exOS runtime upgrade that adopts the existing pool.

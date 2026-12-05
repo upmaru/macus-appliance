@@ -14,6 +14,10 @@ Fresh Macus appliances used to install their kernel, ZFS and Incus packages from
 
 Published images are never deleted or replaced. A changed image always gets a new appliance ID.
 
+## exOS images
+
+Macus is moving its guest from Alpine to [exOS](https://github.com/upmaru/exos), the NixOS-based operating environment. `flake.nix` builds an exOS appliance per channel: `lts` (Linux 6.18, ZFS 2.4.4, Incus 7.0 LTS) and `stable` (Linux 7.3, ZFS 2.4.5, Incus 7.7). See [image record format 2](docs/image-contract.md#format-2-exos-images) and the [OpenSpec change](openspec/changes/add-exos-appliance-image). The Alpine images below stay until Macus adopts an exOS image.
+
 ## Kernel channels
 
 | Channel | Kernel and ZFS module | Alpine repository |
