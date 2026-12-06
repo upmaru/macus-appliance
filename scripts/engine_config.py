@@ -17,8 +17,8 @@ VERSION = re.compile(r"(?:[0-9]+:)?[0-9][A-Za-z0-9.+~-]*")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 FINGERPRINT = re.compile(r"[0-9A-F]{40}")
 DOCKER_PACKAGES = {"containerd.io", "docker-buildx-plugin", "docker-ce", "docker-ce-cli"}
-# The build store and image handoff that opsmaru-containers' native OCI engine needs.
-REQUIRED_PACKAGES = DOCKER_PACKAGES | {"skopeo", "umoci", "systemd", "systemd-sysv", "ca-certificates"}
+# Packages needed for the build store, native image handoff and network bootstrap.
+REQUIRED_PACKAGES = DOCKER_PACKAGES | {"skopeo", "udev", "umoci", "systemd", "systemd-sysv", "ca-certificates"}
 
 
 def key(config, prefix, url, fingerprint):
