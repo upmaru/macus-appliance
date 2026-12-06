@@ -86,9 +86,14 @@ in
       serviceConfig.Restart = lib.mkForce "no";
     };
     systemd.sockets.incus = guarded // {
+      # The storage service starts after basic.target. The socket's implicit
+      # Before=sockets.target would create a boot and shutdown ordering cycle.
+      unitConfig = guarded.unitConfig // { DefaultDependencies = false; };
       wantedBy = lib.mkForce [ ];
       requires = [ "tama-storage.service" ];
       after = [ "tama-storage.service" ];
+      before = [ "shutdown.target" ];
+      conflicts = [ "shutdown.target" ];
     };
     systemd.services.incus-startup = guarded // {
       wantedBy = lib.mkForce [ ];

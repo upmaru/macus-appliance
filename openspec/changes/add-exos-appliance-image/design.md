@@ -60,6 +60,8 @@ NixOS keeps `/etc/systemd/system` in the store, so Macus cannot install units fr
 
 On first boot the bootstrap verifies the image, writes the `enabled` marker and starts `tama-storage`, then Incus and the bridge. On later boots systemd starts them in order. Macus's exOS user-data therefore needs no `runcmd`.
 
+The Incus socket requires the appliance storage service, which starts after `basic.target`. The `-1` drafts retained the socket's default ordering before `sockets.target`, which `basic.target` waits for. On hardware this cycle caused systemd to drop a job during boot and shutdown. Disable the socket's default dependencies and declare its `Before=shutdown.target` and `Conflicts=shutdown.target` explicitly. The socket requires and starts after storage, so it stops before storage. The appliance evaluation checks these invariants for each channel. The fixed images use new IDs ending in `-2`.
+
 ### 7. ZFS host identity
 
 ZFS on NixOS requires `networking.hostId`. The image sets `00000000`, which OpenZFS treats as no host ID, matching Alpine roots that have no `/etc/hostid`. NixOS writes `/etc/hostid` at activation; Macus's format-2 verifier must accept that file only when it holds four zero bytes. Cross-root import is proven only by Macus hardware acceptance.

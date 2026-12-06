@@ -66,6 +66,12 @@ Each exOS image SHALL carry systemd units that start the Macus helpers delivered
 
 - **WHEN** an enabled appliance boots again
 - **THEN** systemd starts storage, then Incus, then the bridge, without the bootstrap
+- **AND** neither the socket nor a boot target is skipped to break an ordering cycle
+
+#### Scenario: Appliance shuts down
+
+- **WHEN** an enabled appliance shuts down
+- **THEN** the Incus socket and daemon stop before persistent storage is released
 
 ### Requirement: exOS image workflow
 

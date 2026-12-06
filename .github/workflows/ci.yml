@@ -66,4 +66,19 @@ jobs:
           for channel in lts stable; do
             nix eval --raw --no-update-lock-file ".#packages.aarch64-linux.exos-$channel.drvPath"
             echo
+            nix eval --json --no-update-lock-file \
+              --apply 'socket: {
+                inherit (socket) after before conflicts requires wantedBy;
+                inherit (socket.unitConfig) DefaultDependencies ConditionPathExists;
+              }' ".#nixosConfigurations.exos-$channel.config.systemd.sockets.incus" \
+              | jq -e '
+                (.DefaultDependencies == false) and
+                (.ConditionPathExists == "/var/lib/tama-guest/enabled") and
+                (.wantedBy == []) and
+                (.requires | index("tama-storage.service") != null) and
+                (.after | index("tama-storage.service") != null) and
+                (.before | index("sockets.target") == null) and
+                (.before | index("shutdown.target") != null) and
+                (.conflicts | index("shutdown.target") != null)
+              '
           done
