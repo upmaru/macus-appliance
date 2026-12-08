@@ -71,7 +71,12 @@ Each exOS image SHALL carry systemd units that start the Macus helpers delivered
 #### Scenario: Appliance shuts down
 
 - **WHEN** an enabled appliance shuts down
-- **THEN** the Incus socket and daemon stop before persistent storage is released
+- **THEN** the active Incus instance shutdown unit stops running workloads before the daemon and socket stop and before persistent storage is released
+
+#### Scenario: Daemon-only restart
+
+- **WHEN** the Incus daemon restarts without powering off the appliance
+- **THEN** the restart does not stop running workloads
 
 ### Requirement: exOS image workflow
 

@@ -81,4 +81,33 @@ jobs:
                 (.before | index("shutdown.target") != null) and
                 (.conflicts | index("shutdown.target") != null)
               '
+            nix eval --json --no-update-lock-file \
+              --apply 'config: let
+                units = config.systemd.services;
+              in {
+                soft = config.virtualisation.incus.softDaemonRestart;
+                daemonStop = units.incus.serviceConfig.ExecStop or "";
+                daemonKillMode = units.incus.serviceConfig.KillMode;
+                bridge = { inherit (units.tama-bridge) after requires; };
+                startup = {
+                  inherit (units.incus-startup) after requires wantedBy;
+                  marker = units.incus-startup.unitConfig.ConditionPathExists;
+                  inherit (units.incus-startup.serviceConfig) ExecStart ExecStop RemainAfterExit;
+                };
+              }' ".#nixosConfigurations.exos-$channel.config" \
+              | jq -e '
+                .soft and
+                (.daemonStop == "") and
+                (.daemonKillMode == "process") and
+                (.bridge.requires | index("incus-startup.service") != null) and
+                (.bridge.after | index("incus-startup.service") != null) and
+                (.startup.marker == "/var/lib/tama-guest/enabled") and
+                (.startup.wantedBy == []) and
+                (.startup.requires | index("incus.socket") != null) and
+                (.startup.after | index("incus.service") != null) and
+                (.startup.after | index("incus.socket") != null) and
+                (.startup.ExecStart | endswith("/bin/true")) and
+                (.startup.ExecStop | endswith(" stop")) and
+                .startup.RemainAfterExit
+              '
           done

@@ -75,6 +75,7 @@ in
     # nftables rules and root's subordinate ID range.
     virtualisation.incus.enable = true;
     virtualisation.incus.package = channel.incusPackage;
+    virtualisation.incus.softDaemonRestart = true;
     networking.nftables.enable = true;
     # The guest is only reachable through the host's vsock relay.
     networking.firewall.enable = false;
@@ -97,6 +98,9 @@ in
     };
     systemd.services.incus-startup = guarded // {
       wantedBy = lib.mkForce [ ];
+      # The bridge's guard owns daemon startup and crash recovery. Arm the
+      # upstream ExecStop without independently activating the daemon here.
+      serviceConfig.ExecStart = lib.mkForce "${pkgs.coreutils}/bin/true";
     };
     systemd.sockets.incus-user.wantedBy = lib.mkForce [ ];
 
@@ -153,8 +157,11 @@ in
     systemd.services.tama-bridge = guarded // {
       description = "Host-CID-only Incus vsock bridge";
       wantedBy = [ "multi-user.target" ];
-      requires = [ "tama-storage.service" "incus.socket" ];
-      after = [ "tama-storage.service" "incus.socket" "incus.service" ];
+      # NixOS puts whole-instance shutdown in incus-startup when daemon
+      # restarts are soft. Arm it along with the guarded bridge, including
+      # when bootstrap explicitly starts the bridge on a fresh appliance.
+      requires = [ "tama-storage.service" "incus.socket" "incus-startup.service" ];
+      after = [ "tama-storage.service" "incus.socket" "incus.service" "incus-startup.service" ];
       path = [ "/run/current-system/sw" ];
       serviceConfig = {
         ExecStartPre = "/bin/sh ${helpers}/tama-incus-guard.sh ensure";
