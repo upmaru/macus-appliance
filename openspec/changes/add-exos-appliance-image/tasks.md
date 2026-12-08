@@ -29,4 +29,5 @@
 
 - [ ] 5.1 Macus accepts format 2 records and `exos-` IDs, delivers a systemd flavor of the guest helpers and verifies host ID 0.
 - [ ] 5.2 Macus hardware acceptance on Apple Silicon for both channels, including an Alpine-to-exOS runtime upgrade that adopts the existing pool.
-- [ ] 5.3 Verify the LTS image powers off on the first ordinary Macus stop with active native and nested Docker workloads, exports the owned ZFS pool, then reboots with the same storage and workload identities.
+- [x] 5.3 Verify the LTS image powers off on the first ordinary Macus stop with active native and nested Docker workloads, exports the owned ZFS pool, then reboots with the same storage and workload identities.
+  - Passed on 2026-12-08 on a disposable Apple Silicon VM with the attested `exos-26.05-lts-3` image from `b490382`, Incus 7.0.2 and ZFS. The active-workload stop took 13.9 s and the final stop took 3.3 s, both on the first ordinary attempt. The stopped guest root recorded a successful ZFS export for each stop. The reboot preserved the pool, original native and nested Compose workloads, attached volumes and a PostgreSQL data marker. Teardown removed the test workloads and VM state. See the [attested dry run](https://github.com/upmaru/macus-appliance/actions/runs/48069363548).
