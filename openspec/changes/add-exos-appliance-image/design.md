@@ -62,6 +62,16 @@ On first boot the bootstrap verifies the image, writes the `enabled` marker and 
 
 The Incus socket requires the appliance storage service, which starts after `basic.target`. The `-1` drafts retained the socket's default ordering before `sockets.target`, which `basic.target` waits for. On hardware this cycle caused systemd to drop a job during boot and shutdown. Disable the socket's default dependencies and declare its `Before=shutdown.target` and `Conflicts=shutdown.target` explicitly. The socket requires and starts after storage, so it stops before storage. The appliance evaluation checks these invariants for each channel. The fixed images use new IDs ending in `-2`.
 
+The appliance keeps the NixOS Incus module's soft daemon restart behavior. That puts
+instance shutdown in `incus-startup.service`. Suppressing the module's automatic boot
+activation also left this unit inactive, so Incus passed running workloads on to late
+system shutdown and ZFS could not export. The guarded bridge now requires and starts
+after `incus-startup.service`, including on the first boot when bootstrap starts the
+bridge explicitly. Its start is a no-op so Macus's existing guard still owns daemon
+activation and recovery. NixOS orders the unit after the Incus socket and daemon, so systemd
+stops instances before either stops and before storage is released. Both configurations
+use new image IDs ending in `-3`.
+
 ### 7. ZFS host identity
 
 ZFS on NixOS requires `networking.hostId`. The image sets `00000000`, which OpenZFS treats as no host ID, matching Alpine roots that have no `/etc/hostid`. NixOS writes `/etc/hostid` at activation; Macus's format-2 verifier must accept that file only when it holds four zero bytes. Cross-root import is proven only by Macus hardware acceptance.

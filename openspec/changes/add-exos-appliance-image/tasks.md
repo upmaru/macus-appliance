@@ -13,6 +13,8 @@
 
 - [x] 2.4 Remove the Incus socket's default sockets-target ordering while explicitly retaining its shutdown edges and storage prerequisite. Verify the evaluated units in both channels and bump the revised images to release 2.
 
+- [x] 2.5 Activate the Incus instance shutdown unit through the guarded bridge and preserve soft daemon restarts. Assert the evaluated activation and shutdown edges for both channels and bump the affected image IDs.
+
 ## 3. Static checks and packaging
 
 - [x] 3.1 Read the records and root file system from the GPT disk without mounting it; verify against a synthetic disk.
@@ -27,3 +29,4 @@
 
 - [ ] 5.1 Macus accepts format 2 records and `exos-` IDs, delivers a systemd flavor of the guest helpers and verifies host ID 0.
 - [ ] 5.2 Macus hardware acceptance on Apple Silicon for both channels, including an Alpine-to-exOS runtime upgrade that adopts the existing pool.
+- [ ] 5.3 Verify the LTS image powers off on the first ordinary Macus stop with active native and nested Docker workloads, exports the owned ZFS pool, then reboots with the same storage and workload identities.
