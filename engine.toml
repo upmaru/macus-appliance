@@ -27,12 +27,13 @@ signer_fingerprint = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
 
 [helper]
 repository = "upmaru/opsmaru-containers"
-# opsmaru_containers 0.3.0 (tag v0.3.0).
-commit = "5dc45090297dc700664477acf5d04fa7217df55e"
+# New builds use the additive engine loopback TCP mode.
+commit = "d385a08394e8fa15981f70a7955e49a74cf12915"
 path = "priv/exec_bridge"
 go_version = "1.25.14"
-sha256 = "b689ab9763aeff61206d020469a724b37596e1b221780b2c99a3c29f42610253"
+sha256 = "062371e382f40b1ea054c0fc3115bfcbbd919e72a89f36b827bfbd18c816445d"
 install_path = "/usr/local/libexec/opsmaru/exec-socket-bridge"
+loopback_tcp = true
 
 [image]
 packages = [
