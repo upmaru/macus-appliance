@@ -5,11 +5,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796483807,
-        "narHash": "sha256-ohpKrYdt9xx+oA/By+Vtd3PNw8mqZt6pId7EJvcDJuY=",
+        "lastModified": 1796841463,
+        "narHash": "sha256-YGUOVTtvauabMX8aahCx/3Rj9sXovGE9QPf0Lq9r7h4=",
         "owner": "upmaru",
         "repo": "exos",
-        "rev": "cf2053ce81cb7b78b47d76d7eb5eb3ab47bf560b",
+        "rev": "053d1230c8cf2f73d458a41f02dcf860e0cfda89",
         "type": "github"
       },
       "original": {

@@ -111,3 +111,30 @@ jobs:
                 .startup.RemainAfterExit
               '
           done
+      - name: Verify on-demand LTS ingress storage ordering
+        run: |
+          nix eval --json --no-update-lock-file \
+            --apply 'config: let units = config.systemd.services; in {
+              inherit (config.services.exos.ingress) stateDirectory;
+              caddy = {
+                inherit (units.caddy) after requires wantedBy unitConfig;
+                inherit (units.caddy.serviceConfig) BindPaths;
+              };
+              prepare = { inherit (units.tama-ingress-storage) after requires wantedBy unitConfig; };
+            }' .#nixosConfigurations.exos-lts.config \
+            | jq -e '
+              .stateDirectory == "/var/lib/incus/.tama-ingress" and
+              .caddy.BindPaths == ["/var/lib/incus/.tama-ingress:/var/lib/caddy"] and
+              ([.caddy, .prepare] | all(
+                .wantedBy == [] and
+                .unitConfig.ConditionPathExists == "/var/lib/tama-guest/enabled" and
+                .unitConfig.AssertPathIsMountPoint == "/var/lib/incus" and
+                (.after | index("tama-storage.service") != null) and
+                (.requires | index("tama-storage.service") != null)
+              )) and
+              (.caddy.after | index("tama-ingress-storage.service") != null) and
+              (.caddy.requires | index("tama-ingress-storage.service") != null)
+            '
+          nix eval --json --no-update-lock-file \
+            --apply 'units: !(units ? caddy || units ? tama-ingress-storage)' \
+            .#nixosConfigurations.exos-stable.config.systemd.services | jq -e '. == true'

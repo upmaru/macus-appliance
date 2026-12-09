@@ -15,6 +15,9 @@
           exos.nixosModules.vz-guest
           ./nix/appliance.nix
           { macus.appliance.channel = channel; }
+        ] ++ lib.optionals (channel == "lts") [
+          exos.nixosModules.ingress
+          ./nix/ingress.nix
         ];
       };
       channels = [ "lts" "stable" ];

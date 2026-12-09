@@ -90,6 +90,8 @@ NixOS keeps unit files in the store, so the image carries the units and Macus's 
 
 The bootstrap writes `/var/lib/tama-guest/enabled` after it verifies the image, then starts `tama-storage.service`. Units send output to the journal and to `hvc0`, which Macus reads as `serial.log`. Macus's user-data for an exOS image therefore needs no `runcmd`.
 
+The LTS appliance also carries an on-demand Caddy ingress service. When Macus requests `caddy.service`, the guest checks that `/var/lib/incus` is mounted and prepares `/var/lib/incus/.tama-ingress` for Caddy's private CA state. The service starts with no routes and exposes its admin API only through `/run/exos-ingress/admin.sock`. Caddy stops before persistent storage is released.
+
 ### Release assets
 
 The asset names and archive rules are the same as format 1. The build report holds these fields.

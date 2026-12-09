@@ -9,7 +9,7 @@ let
 in
 {
   lts = {
-    release = 3;
+    release = 4;
     kernelPackages = pkgs.linuxPackages;
     zfsPackage = pkgs.zfs_2_4;
     incusPackage = pkgs.incus-lts;
