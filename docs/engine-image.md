@@ -47,10 +47,14 @@ The build report fields:
 | `incus_fingerprint`, `archive_name`, `archive_bytes` | Archive SHA-256 (the Incus fingerprint), file name and size |
 | `debian_version`, `debian_suite`, `docker_version` | `13`, `trixie` and the Docker version |
 | `packages` | Installed versions of `containerd.io`, `docker-buildx-plugin`, `docker-ce`, `docker-ce-cli`, `skopeo` and `umoci` |
-| `helper` | `repository`, `commit`, `go_version`, `sha256` and `install_path` of the exec bridge helper |
+| `helper` | `repository`, `commit`, `go_version`, `sha256` and `install_path` of the exec bridge helper. Optional `loopback_tcp: true` identifies a pinned helper that accepts `--loopback-tcp PORT`. |
 | `config_sha256`, `lock_path`, `lock_sha256` | Digests of `engine.toml` and the lock |
 | `repository`, `commit`, `workflow_run_url` | Source repository, commit and GitHub Actions run |
 | `source_date_epoch` | Source commit time used for metadata and clamped file times |
+
+The loopback capability describes the helper in the image. Macus qualifies the
+complete forwarding path with the measured image and independently verifies
+each publication before enabling a listener.
 
 Verify provenance with `gh attestation verify <id>.incus.tar.xz --repo upmaru/macus-appliance`.
 
