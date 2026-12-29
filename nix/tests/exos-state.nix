@@ -200,9 +200,13 @@ pkgs.testers.runNixOSTest {
         root.succeed("systemctl start tama-bootstrap.service", timeout=600)
         incus_works(root)
 
-    def unmount(root, *names):
-        root.succeed("systemctl stop tama-exos.target")
+    def halt(root):
+        # For the target alone, systemctl would not wait until its units have stopped.
+        root.succeed(f"systemctl stop tama-exos.target {step} 'exos*.service'")
         t.assertEqual(active(root), [])
+
+    def unmount(root, *names):
+        halt(root)
         for name in names:
             root.succeed(f"zfs unmount tama-data/exos/{name}")
 
@@ -305,7 +309,7 @@ pkgs.testers.runNixOSTest {
         restart(first)
         t.assertEqual(active(first), [step, key_step, "exos-router.service"])
         t.assertEqual(show(first, "exos.service", "AssertResult"), "no")
-        first.succeed("systemctl stop tama-exos.target", "zfs unmount tama-data/exos/keys")
+        unmount(first, "keys")
         for path in paths.values():
             t.assertEqual(first.succeed(f"ls -A {path}"), "", path)
         first.succeed(f"rm -r {override} && systemctl daemon-reload")
@@ -313,8 +317,8 @@ pkgs.testers.runNixOSTest {
         wait_until_ready(first)
 
     with subtest("A damaged key keeps exOS off and is reported"):
+        halt(first)
         first.succeed(
-            "systemctl stop tama-exos.target",
             f"mv {private_key} /var/lib/tama-exos/saved",
             f"head -c 54 /dev/zero > {private_key} && chmod 0400 {private_key}",
         )

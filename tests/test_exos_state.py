@@ -85,6 +85,7 @@ class ListTest(unittest.TestCase):
     def test_refuses_what_macus_refuses(self):
         for text in (
             "", "exos 449 1\n", "keys 0 1\n", LIST.rstrip("\n"), LIST + "\n", LIST + "exos 451 1\n",
+            "exos 449 1\nkeys 0 1\nexos-test 450 2",
             LIST.replace("keys 0", "keys 451"), LIST.replace("exos 449", "exos 0"),
             LIST.replace("450", "449"), LIST.replace("exos-test 450 2", "exos-test 450 0"),
             LIST.replace("exos-test 450 2", "exos-test 450"), LIST.replace("exos-test 450", "exos-test  450"),
