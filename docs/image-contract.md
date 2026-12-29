@@ -88,7 +88,38 @@ NixOS keeps unit files in the store, so the image carries the units and Macus's 
 | `incus.socket`, `incus.service` | The NixOS Incus module | After verified storage. Macus's guard owns bounded daemon restarts |
 | `incus-startup.service` | The NixOS Incus instance startup and shutdown hook | Required by the guarded bridge. On power-off, it shuts down workloads before the daemon and socket stop and storage is released |
 
+| `tama-exos.target` | Holds the units below, so that the guest helper restarts them together | Every boot |
+| `tama-exos-state.service` | `/bin/sh /usr/local/libexec/tama-storage.sh exos` | After storage |
+| `exos-checkpoint-key.service` | The key step of exOS | After the state step, before exOS |
+| `exos.service` and `exos-<provider>.service` | exOS and each enabled provider | After the state step |
+| `exos-router.service` | The router of exOS, for the domain `macus.internal` | After storage. Without exOS it answers `exos_unavailable` |
+
 The bootstrap writes `/var/lib/tama-guest/enabled` after it verifies the image, then starts `tama-storage.service`. Units send output to the journal and to `hvc0`, which Macus reads as `serial.log`. Macus's user-data for an exOS image therefore needs no `runcmd`.
+
+### exOS state on the data disk
+
+The units of exOS start only if the marker and the seed `/var/lib/exos-seed/seed.json` exist, which the guest helper writes when the Mac delivers it. Then it restarts `tama-exos.target`.
+
+exOS, its key step and each provider require the state step, and each asserts that its own directory is a mount point. So no service starts on the root disk, also if the step was wrong. All of them stop before `tama-storage.service` exports the pool. Incus, the storage and the bridge do not depend on any of these units.
+
+`/etc/macus-exos-state` tells the state step what to mount. It has one line for each directory: the name, the user ID and the state version.
+
+```text
+exos 449 1
+keys 0 1
+```
+
+| Name | Directory | Owner |
+| --- | --- | --- |
+| `exos` | `/var/lib/exos` | 449 |
+| `keys` | `/var/lib/tama-exos` | root |
+| `exos-<provider>` | `/var/lib/exos-<provider>` | its number. No image has a provider yet |
+
+- **Numbers** are in `nix/exos-numbers.nix`, for the user and the group. Files on the data disk carry only numbers, so a line there is never changed or removed, and a number never gets another name.
+- **State versions** come from the packages of exOS. The state step refuses state with a higher version than the image has.
+- **The signing key** is `/var/lib/tama-exos/checkpoint.der`. The appliance makes it at its first start. No image has one. The public key is at `/run/tama-exos/checkpoint.pub`, a link to the file that the key step writes.
+
+To add a provider, enable it in the image, give it a number and state its version in its package. Without one of them the image does not evaluate. The list and the rules for its unit follow by themselves.
 
 ### Release assets
 
@@ -99,6 +130,7 @@ The asset names and archive rules are the same as format 1. The build report hol
 | `appliance_id`, `channel`, `base`, `nixos_release` | Image identity |
 | `system_path`, `closure_sha256`, `manifest_sha256` | System closure. The two digests are equal |
 | `kernel_release`, `zfs_version`, `incus_version` | Kernel, ZFS and Incus versions |
+| `exos_state_versions` | The state version of each name in `/etc/macus-exos-state`, such as `{"exos": 1, "keys": 1}` |
 | `flake_lock_sha256`, `inputs` | Digest of `flake.lock` and the locked exOS and nixpkgs revisions |
 | `raw_bytes`, `raw_sha256`, `archive_bytes`, `archive_sha512` | Exact sizes and digests of the output image |
 | `repository`, `commit`, `workflow_run_url` | Source repository, build commit, and GitHub Actions run |

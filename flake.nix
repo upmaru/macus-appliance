@@ -3,19 +3,29 @@
 
   inputs.exos.url = "github:upmaru/exos/develop";
   inputs.nixpkgs.follows = "exos/nixpkgs";
+  # Only the VM test reads this, for the guest scripts that Macus delivers with its seed.
+  # No image may refer to it.
+  inputs.macus = {
+    url = "github:upmaru/macus/develop";
+    flake = false;
+  };
 
-  outputs = { self, nixpkgs, exos }:
+  outputs = { self, nixpkgs, exos, macus }:
     let
       system = "aarch64-linux";
       lib = nixpkgs.lib;
+      # Everything in an image. The VM test uses the same list.
+      modules = channel: [
+        exos.nixosModules.exos
+        exos.nixosModules.providers
+        exos.nixosModules.router
+        exos.nixosModules.vz-guest
+        ./nix/appliance.nix
+        { macus.appliance.channel = channel; }
+      ];
       appliance = channel: lib.nixosSystem {
         inherit system;
-        modules = [
-          exos.nixosModules.exos
-          exos.nixosModules.vz-guest
-          ./nix/appliance.nix
-          { macus.appliance.channel = channel; }
-        ];
+        modules = modules channel;
       };
       channels = [ "lts" "stable" ];
       configurations = lib.genAttrs channels appliance;
@@ -44,5 +54,23 @@
         incus = config.config.virtualisation.incus.package.version;
         imageFile = config.config.image.filePath;
       }) configurations;
+
+      # What scripts/exos_state.py checks, in CI and before an image is packaged.
+      exosState = lib.mapAttrs (_: config: {
+        inherit (config.config.services.exos) state;
+        list = config.config.environment.etc."macus-exos-state".text;
+        units = lib.mapAttrs (_: unit: { inherit (unit) text wantedBy requiredBy; })
+          (lib.filterAttrs (_: unit: unit.enable) config.config.systemd.units);
+        users = lib.mapAttrs (_: user: {
+          inherit (user) uid;
+          inherit (config.config.users.groups.${user.group}) gid;
+        }) (lib.filterAttrs (name: _: lib.hasPrefix "exos" name) config.config.users.users);
+      }) configurations;
+
+      checks.x86_64-linux.exos-state = import ./nix/tests/exos-state.nix {
+        inherit exos macus;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        modules = modules "lts";
+      };
     };
 }

@@ -1,0 +1,266 @@
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from scripts.exos_image import build_report
+from scripts.exos_state import SIGNING_KEY, check, check_root, parse_list, resolve, state_versions
+
+
+CONDITIONS = """ConditionPathExists=/var/lib/tama-guest/enabled
+ConditionPathExists=/var/lib/exos-seed/seed.json
+"""
+MEMBER = f"[Unit]\nPartOf=tama-exos.target\n{CONDITIONS}"
+STATEFUL = f"{MEMBER}Requires=tama-exos-state.service\nAfter=tama-storage.service tama-exos-state.service\n"
+STEP = f"""{MEMBER}After=tama-storage.service
+Requires=tama-storage.service
+
+[Service]
+ExecStart=/bin/sh /usr/local/libexec/tama-storage.sh exos
+RemainAfterExit=true
+Type=oneshot
+"""
+UNITS = {
+    "tama-exos-state.service": STEP,
+    "exos-checkpoint-key.service": f"""{STATEFUL}AssertPathIsMountPoint=/var/lib/tama-exos
+Before=exos.service
+
+[Service]
+ReadWritePaths=-/var/lib/tama-exos
+""",
+    "exos.service": f"""{STATEFUL}AssertPathIsMountPoint=/var/lib/exos
+
+[Service]
+LoadCredential=seed.json:/var/lib/exos-seed/seed.json
+LoadCredential=checkpoint.der:/var/lib/tama-exos/checkpoint.der
+StateDirectory=exos
+""",
+    "exos-test.service": f"""{STATEFUL}AssertPathIsMountPoint=/var/lib/exos-test
+
+[Service]
+StateDirectory=exos-test
+""",
+    "exos-router.service": f"{MEMBER}After=tama-storage.service\n",
+    "tama-exos.target": "[Unit]\n",
+    "tama-storage.service": "[Unit]\nBefore=incus.socket incus.service tama-bridge.service\n",
+    "tama-bridge.service": "[Unit]\nAfter=tama-storage.service\nRequires=tama-storage.service\n",
+    "incus.service": "[Unit]\nAfter=tama-storage.service\nRequires=tama-storage.service\n",
+}
+LINKS = {
+    "tama-exos.target": (["multi-user.target"], []),
+    "exos-checkpoint-key.service": ([], ["exos.service"]),
+}
+LIST = "exos 449 1\nexos-test 450 2\nkeys 0 1\n"
+VERSIONS = {"exos": 1, "exos-test": 2, "keys": 1}
+SYSTEM = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-nixos-system-tama-incus-26.05"
+
+
+def facts():
+    """What Nix evaluates for an image with one provider."""
+    return {
+        "list": LIST,
+        "state": {
+            "exos": {"path": "/var/lib/exos", "uid": 449, "stateVersion": 1},
+            "exos-test": {"path": "/var/lib/exos-test", "uid": 450, "stateVersion": 2},
+            "keys": {"path": "/var/lib/tama-exos", "uid": 0, "stateVersion": 1},
+        },
+        "users": {
+            "exos": {"uid": 449, "gid": 449},
+            "exos-router": {"uid": None, "gid": None},
+            "exos-test": {"uid": 450, "gid": 450},
+        },
+        "units": {
+            name: {"text": text, **dict(zip(("wantedBy", "requiredBy"),
+                                            LINKS.get(name, (["tama-exos.target"], [])), strict=True))}
+            for name, text in UNITS.items()
+        },
+    }
+
+
+class ListTest(unittest.TestCase):
+    def test_versions(self):
+        self.assertEqual(state_versions(LIST), VERSIONS)
+
+    def test_refuses_what_macus_refuses(self):
+        for text in (
+            "", "exos 449 1\n", "keys 0 1\n", LIST.rstrip("\n"), LIST + "\n", LIST + "exos 451 1\n",
+            LIST.replace("keys 0", "keys 451"), LIST.replace("exos 449", "exos 0"),
+            LIST.replace("450", "449"), LIST.replace("exos-test 450 2", "exos-test 450 0"),
+            LIST.replace("exos-test 450 2", "exos-test 450"), LIST.replace("exos-test 450", "exos-test  450"),
+            LIST.replace("exos-test", "exos-seed"), LIST.replace("exos-test", "incus"),
+            LIST.replace("exos-test", "exos-" + "a" * 27),
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_list(text)
+
+
+class ContractTest(unittest.TestCase):
+    def refused(self, message, change):
+        broken = copy.deepcopy(facts())
+        change(broken)
+        self.assertNotEqual(broken, facts(), "the change did nothing")
+        with self.assertRaisesRegex(ValueError, message):
+            check(broken)
+
+    def without(self, name, old, new=""):
+        def change(broken):
+            unit = broken["units"][name]
+            unit["text"] = unit["text"].replace(old, new)
+        return change
+
+    def test_accepts_the_contract(self):
+        self.assertEqual(check(facts()), VERSIONS)
+
+    def test_each_unit_with_state_needs_the_step_and_its_mount(self):
+        for name, path in (("exos.service", "/var/lib/exos"), ("exos-test.service", "/var/lib/exos-test"),
+                           ("exos-checkpoint-key.service", "/var/lib/tama-exos")):
+            with self.subTest(name=name):
+                self.refused(f"{name} has state and no Requires",
+                             self.without(name, "Requires=tama-exos-state.service\n"))
+                self.refused(f"{name} has state and no After",
+                             self.without(name, "After=tama-storage.service tama-exos-state.service",
+                                          "After=tama-storage.service"))
+                self.refused(f"{name} does not assert the mount of {path}",
+                             self.without(name, f"AssertPathIsMountPoint={path}\n"))
+                self.refused(f"{name} does not assert the mount of {path}",
+                             self.without(name, f"AssertPathIsMountPoint={path}\n",
+                                          "AssertPathIsMountPoint=/var/lib\n"))
+
+    def test_each_member_waits_for_the_seed_and_follows_the_target(self):
+        for name in ("tama-exos-state.service", "exos-checkpoint-key.service", "exos.service",
+                     "exos-test.service", "exos-router.service"):
+            with self.subTest(name=name):
+                self.refused(f"{name} starts without /var/lib/exos-seed",
+                             self.without(name, "ConditionPathExists=/var/lib/exos-seed/seed.json\n"))
+                # With the bar one of several conditions is enough.
+                self.refused(f"{name} starts without /var/lib/exos-seed",
+                             self.without(name, "Exists=/var/lib/exos-seed", "Exists=|/var/lib/exos-seed"))
+                self.refused(f"{name} starts without /var/lib/tama-guest",
+                             self.without(name, "ConditionPathExists=/var/lib/tama-guest/enabled\n"))
+                self.refused(f"{name} does not restart", self.without(name, "PartOf=tama-exos.target\n"))
+                self.refused(f"{name} can stop after",
+                             self.without(name, "After=tama-storage.service", "After=basic.target"))
+                self.refused(f"multi-user.target starts or waits for {name}",
+                             lambda broken, name=name: broken["units"][name]["wantedBy"].append("multi-user.target"))
+                self.refused(f"nothing starts {name}",
+                             lambda broken, name=name: broken["units"][name].update(wantedBy=[], requiredBy=[]))
+
+    def test_step_and_target(self):
+        name = "tama-exos-state.service"
+        self.refused("missing", lambda broken: broken["units"].pop(name))
+        self.refused("missing", lambda broken: broken["units"].pop("tama-exos.target"))
+        self.refused("does not start", lambda broken: broken["units"]["tama-exos.target"].update(wantedBy=[]))
+        self.refused("does not run the storage script", self.without(name, "tama-storage.sh exos", "tama-storage.sh"))
+        self.refused("must stay active", self.without(name, "RemainAfterExit=true\n"))
+        self.refused("must leave the pool", self.without(name, "Type=oneshot", "Type=oneshot\nExecStop=/bin/true"))
+        self.refused("does not require", self.without(name, "Requires=tama-storage.service\n"))
+
+    def test_seed_key_and_router_are_on(self):
+        for name in ("exos.service", "exos-checkpoint-key.service", "exos-router.service"):
+            self.refused(f"{name} is missing", lambda broken, name=name: broken["units"].pop(name))
+        self.refused("does not get the seed",
+                     self.without("exos.service", "LoadCredential=seed.json:/var/lib/exos-seed/seed.json\n"))
+        self.refused("does not get the signing key",
+                     self.without("exos.service",
+                                  "LoadCredential=checkpoint.der:/var/lib/tama-exos/checkpoint.der\n"))
+
+    def test_incus_storage_and_bridge_do_not_depend_on_exos(self):
+        for name in ("incus.service", "tama-storage.service", "tama-bridge.service"):
+            for key in ("Requires", "Wants", "After", "BindsTo"):
+                for other in ("tama-exos-state.service", "exos.service", "tama-exos.target"):
+                    with self.subTest(name=name, key=key, other=other):
+                        self.refused(f"{name} depends on {other}",
+                                     self.without(name, "[Unit]\n", f"[Unit]\n{key}={other}\n"))
+        self.refused("incus.service starts or waits for exos.service",
+                     self.without("exos.service", "[Unit]\n", "[Unit]\nBefore=incus.service\n"))
+
+    def test_list_has_every_unit_with_state(self):
+        def unlisted(broken):
+            broken["list"] = LIST.replace("exos-test 450 2\n", "")
+            del broken["state"]["exos-test"]
+        self.refused("exos-test.service: /var/lib/exos-test is missing in the list", unlisted)
+        self.refused("no unit has the state of exos-test", lambda broken: broken["units"].pop("exos-test.service"))
+        self.refused("keys is missing", lambda broken: broken.update(list=LIST.replace("keys 0 1\n", "")))
+        self.refused("exos is missing", lambda broken: broken.update(list=LIST.replace("exos 449 1\n", "")))
+
+    def test_list_has_the_fixed_numbers_and_the_versions_of_the_packages(self):
+        self.refused("differs from the enabled", lambda broken: broken.update(list=LIST.replace("test 450 2", "test 450 1")))
+        self.refused("differs from the enabled", lambda broken: broken.update(list=LIST.replace("exos 449", "exos 451")))
+        self.refused("differs from the enabled", lambda broken: broken["state"]["exos"].update(stateVersion=None))
+        for key in ("uid", "gid"):
+            for name in ("exos", "exos-test"):
+                self.refused(f"user and group of {name}",
+                             lambda broken, name=name, key=key: broken["users"][name].update({key: 460}))
+        self.refused("is not at", lambda broken: broken["state"]["keys"].update(path="/var/lib/exos-key"))
+
+
+class RootTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / "root"
+        # As NixOS has it: the system links to the store directory of /etc, and that to the file.
+        etc = self.root / "nix/store/1-etc/etc"
+        etc.mkdir(parents=True)
+        (self.root / SYSTEM.lstrip("/")).mkdir()
+        (self.root / SYSTEM.lstrip("/") / "etc").symlink_to("/nix/store/1-etc/etc")
+        self.file = self.root / "nix/store/2-macus-exos-state"
+        self.file.write_text(LIST)
+        (etc / "macus-exos-state").symlink_to("../../2-macus-exos-state")
+        (self.root / "var/lib/incus").mkdir(parents=True)
+
+    def refused(self, message):
+        with self.assertRaisesRegex(ValueError, message):
+            check_root(self.root, SYSTEM, LIST)
+
+    def test_accepts_the_evaluated_list(self):
+        check_root(self.root, SYSTEM, LIST)
+
+    def test_list_differs_or_is_missing(self):
+        self.file.write_text(LIST.replace("449", "448"))
+        self.refused("differs")
+        self.file.unlink()
+        self.refused("missing in the image")
+
+    def test_a_signing_key_under_any_name(self):
+        path = self.root / "nix/store/3-innocent"
+        path.write_bytes(SIGNING_KEY + bytes(32))
+        self.refused("signing key in the image: nix/store/3-innocent")
+        # Another file of that size is none.
+        path.write_bytes(bytes(54))
+        check_root(self.root, SYSTEM, LIST)
+
+    def test_state_and_scripts(self):
+        for path in ("var/lib/exos", "var/lib/exos-seed", "var/lib/exos-test", "var/lib/tama-exos",
+                     "usr/local/libexec"):
+            with self.subTest(path=path):
+                (self.root / path).mkdir(parents=True)
+                self.refused("exOS state|guest scripts")
+                (self.root / path).rmdir()
+        (self.root / "nix/store/4-scripts").mkdir()
+        script = self.root / "nix/store/4-scripts/tama-storage.sh"
+        script.write_text("#!/bin/sh\n")
+        self.refused("guest script in the image")
+
+    def test_links_never_leave_the_root(self):
+        (self.root / "up").symlink_to("../../../../etc")
+        self.assertEqual(resolve(self.root, "/up/passwd"), self.root / "etc/passwd")
+        (self.root / "loop").symlink_to("/loop")
+        with self.assertRaises(ValueError):
+            resolve(self.root, "/loop")
+
+
+class ReportTest(unittest.TestCase):
+    def test_report_has_the_state_versions(self):
+        fields = {"appliance_id": "exos-26.05-lts-4", "channel": "lts", "nixos_release": "26.05",
+                  "system_path": SYSTEM, "closure_sha256": "0" * 64, "kernel_release": "6.18.65"}
+        report = build_report(fields, {"zfs": "2.4.4", "incus": "7.0.1"}, check(facts()),
+                              "upmaru/macus-appliance", "0" * 40, "https://example.com/run")
+        self.assertEqual(json.loads(json.dumps(report))["exos_state_versions"], VERSIONS)
+        # The guest scripts of Macus are in no image, so their commit is not an input of one.
+        self.assertEqual(set(report["inputs"]), {"exos", "nixpkgs"})
+
+
+if __name__ == "__main__":
+    unittest.main()
