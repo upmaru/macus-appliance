@@ -28,12 +28,14 @@ UNITS = {
 Before=exos.service
 
 [Service]
+ExecStart=/nix/store/exos/bin/exos eval
 TimeoutStopSec=20s
 ReadWritePaths=-/var/lib/tama-exos
 """,
     "exos.service": f"""{STATEFUL}AssertPathIsMountPoint=/var/lib/exos
 
 [Service]
+ExecStart=/nix/store/exos/bin/exos start
 TimeoutStopSec=20s
 LoadCredential=seed.json:/var/lib/exos-seed/seed.json
 LoadCredential=checkpoint.der:/var/lib/tama-exos/checkpoint.der
@@ -42,10 +44,11 @@ StateDirectory=exos
     "exos-test.service": f"""{STATEFUL}AssertPathIsMountPoint=/var/lib/exos-test
 
 [Service]
+ExecStart=/nix/store/exos-test-start
 TimeoutStopSec=20s
 StateDirectory=exos-test
 """,
-    "exos-router.service": f"{MEMBER}After=tama-storage.service\n\n[Service]\nTimeoutStopSec=20s\n",
+    "exos-router.service": f"{MEMBER}After=tama-storage.service\n\n[Service]\nExecStart=/nix/store/caddy run\nTimeoutStopSec=20s\n",
     "tama-exos.target": "[Unit]\n",
     "tama-storage.service": "[Unit]\nBefore=incus.socket incus.service tama-bridge.service\n",
     "tama-bridge.service": "[Unit]\nAfter=tama-storage.service\nRequires=tama-storage.service\n",
@@ -165,6 +168,7 @@ class ContractTest(unittest.TestCase):
     def test_seed_key_and_router_are_on(self):
         for name in ("exos.service", "exos-checkpoint-key.service", "exos-router.service"):
             self.refused(f"{name} is missing", lambda broken, name=name: broken["units"].pop(name))
+            self.refused(f"{name} runs nothing", self.without(name, "ExecStart=", "Description="))
         self.refused("does not get the seed",
                      self.without("exos.service", "LoadCredential=seed.json:/var/lib/exos-seed/seed.json\n"))
         self.refused("does not get the signing key",

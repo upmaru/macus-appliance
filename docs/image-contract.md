@@ -87,7 +87,6 @@ NixOS keeps unit files in the store, so the image carries the units and Macus's 
 | `tama-bridge.service` | `tama-incus-guard.sh ensure`, then `python3 tama-bridge.py` | When the marker exists, after storage and Incus |
 | `incus.socket`, `incus.service` | The NixOS Incus module | After verified storage. Macus's guard owns bounded daemon restarts |
 | `incus-startup.service` | The NixOS Incus instance startup and shutdown hook | Required by the guarded bridge. On power-off, it shuts down workloads before the daemon and socket stop and storage is released |
-
 | `tama-exos.target` | Holds the units below, so that the guest helper restarts them together | Every boot |
 | `tama-exos-state.service` | `/bin/sh /usr/local/libexec/tama-storage.sh exos` | After storage |
 | `exos-checkpoint-key.service` | The key step of exOS | After the state step, before exOS |

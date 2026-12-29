@@ -141,6 +141,8 @@ def check_step(unit):
 
 
 def check_member(name, unit, links, members):
+    # The rules of the image alone make a unit too, also if exOS does not define it.
+    require(unit.get("ExecStart"), f"{name} runs nothing")
     conditions = unit.get("ConditionPathExists", [])
     for path in (SEED, MARKER):
         require(path in conditions, f"{name} starts without {path}")
