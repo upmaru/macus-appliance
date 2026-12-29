@@ -35,7 +35,7 @@ Before building a changed image, bump the channel's `release` in `nix/channels.n
 
 The workflow builds the disk with systemd-repart on `ubuntu-24.04-arm`, reads the records out of the root partition with `debugfs`, checks them against the manifest, dumps the root file system for the hygiene checks and the [exOS state](image-contract.md#exos-state-on-the-data-disk) checks, and packages the same assets. It does not boot the image.
 
-CI checks the exOS units and the state list of both channels without building an image, and starts them in an x86-64 VM with ZFS. That test alone uses the guest scripts of the Macus commit in `flake.lock`, so move the commit when those scripts change. The test shows that units and scripts fit together. It is no evidence that an image boots or works on Apple hardware.
+CI checks the exOS units and the state list of both channels without building an image, and starts them in an x86-64 VM with ZFS. That test alone uses the guest scripts of the Macus commit in `flake.lock`, so move the commit when those scripts change. The test shows only that the units and the scripts fit together. It uses no image, so it is no boot, ZFS or hardware evidence for one. Macus records that evidence in its hardware acceptance.
 
 Delete `nix/zfs.nix` and use `zfs_2_4` for `stable` once nixpkgs packages ZFS 2.4.5 or later.
 
