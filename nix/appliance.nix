@@ -19,7 +19,7 @@ let
   };
 in
 {
-  imports = [ ./no-test-keys.nix ];
+  imports = [ ./no-test-keys.nix ./exos-state.nix ];
 
   options.macus.appliance = {
     channel = lib.mkOption {

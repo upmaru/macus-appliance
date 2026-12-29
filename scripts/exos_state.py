@@ -1,0 +1,206 @@
+"""Check the exOS state contract of an image without starting it.
+
+    nix eval --json .#exosState.lts | python3 -m scripts.exos_state
+
+The input is what Nix evaluated for the image: its unit files, the list of exOS state and the
+users. docs/image-contract.md has the contract.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+from scripts.appliance_config import require
+
+
+LIST = "etc/macus-exos-state"
+KEYS = "keys"
+KEY_DIRECTORY = "/var/lib/tama-exos"
+SEED = "/var/lib/exos-seed/seed.json"
+MARKER = "/var/lib/tama-guest/enabled"
+STORAGE = "tama-storage.service"
+STEP = "tama-exos-state.service"
+TARGET = "tama-exos.target"
+NAME = re.compile(r"exos|keys|(?!exos-seed$)(?=.{1,31}$)exos(-[a-z0-9]+)+")
+LINE = re.compile(r"(\S+) (0|[1-9][0-9]{0,4}) ([1-9][0-9]{0,8})")
+# Each makes one unit act on or wait for another one.
+DEPENDENCIES = ("After", "Before", "BindsTo", "Conflicts", "OnFailure", "OnSuccess", "PartOf",
+                "PropagatesStopTo", "Requires", "Requisite", "StopPropagatedFrom", "Upholds", "Wants")
+# The start of every ML-DSA-65 private key in the form that exOS writes, and its size.
+SIGNING_KEY = bytes.fromhex("3034020100300b060960864801650304031204228020")
+SIGNING_KEY_SIZE = 54
+STATE = ("exos", "exos-*", "tama-exos")
+HELPER = re.compile(r"tama-[a-z-]+\.(sh|py)")
+
+
+def parse_list(text):
+    """The number and state version of each name, or an error for what Macus would refuse."""
+    require(text.endswith("\n") and text.isascii(), "the list must be ASCII and end in LF")
+    result = {}
+    for line in text.split("\n")[:-1]:
+        match = LINE.fullmatch(line)
+        require(match is not None and NAME.fullmatch(match[1]), f"malformed line in the list: {line!r}")
+        name, number, version = match[1], int(match[2]), int(match[3])
+        require(name not in result, f"{name} is twice in the list")
+        require((name == KEYS) == (number == 0), f"{name} has the wrong number {number}")
+        require(number not in {other for other, _ in result.values()}, f"two names have the number {number}")
+        result[name] = (number, version)
+    for name in ("exos", KEYS):
+        require(name in result, f"{name} is missing in the list")
+    return result
+
+
+def state_versions(text):
+    return {name: version for name, (_, version) in parse_list(text).items()}
+
+
+def parse_unit(text):
+    """The values of each setting. An empty value removes the earlier ones, as in systemd."""
+    settings = {}
+    for line in text.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and re.fullmatch(r"[A-Za-z]+", key):
+            settings[key] = [*settings.get(key, []), value.strip()] if value.strip() else []
+    return settings
+
+
+def words(unit, key):
+    return {word for value in unit.get(key, []) for word in value.split()}
+
+
+def state_directories(unit):
+    """The directories below /var/lib that must be mounted before this unit starts."""
+    own = {word.split("/")[0] for word in words(unit, "StateDirectory")}
+    found = {f"/var/lib/{name}" for name in own if name == "exos" or name.startswith("exos-")}
+    writable = {path.lstrip("-+") for path in words(unit, "ReadWritePaths")}
+    if "tama-exos" in own or any(path == KEY_DIRECTORY or path.startswith(f"{KEY_DIRECTORY}/")
+                                 for path in writable):
+        found.add(KEY_DIRECTORY)
+    return found
+
+
+def check(facts):
+    """Refuses an image whose units or list break the contract. Returns the state versions."""
+    entries = parse_list(facts["list"])
+    evaluated = {name: (item["uid"], item["stateVersion"]) for name, item in facts["state"].items()}
+    require(entries == evaluated, "the list differs from the enabled exOS state")
+    for name, (number, _) in entries.items():
+        path = KEY_DIRECTORY if name == KEYS else f"/var/lib/{name}"
+        require(facts["state"][name]["path"] == path, f"the state of {name} is not at {path}")
+        if name != KEYS:
+            require(facts["users"].get(name) == {"uid": number, "gid": number},
+                    f"the user and group of {name} do not have the number {number}")
+
+    units = {name: parse_unit(unit["text"]) for name, unit in facts["units"].items()}
+    require(TARGET in units, f"{TARGET} is missing")
+    require("multi-user.target" in facts["units"][TARGET]["wantedBy"], f"{TARGET} does not start")
+    check_step(units.get(STEP))
+
+    members = {name for name in units
+               if name == STEP or name.startswith("exos") and name.endswith(".service")}
+    for name in ("exos.service", "exos-checkpoint-key.service", "exos-router.service"):
+        require(name in members, f"{name} is missing")
+    for name in sorted(members):
+        check_member(name, units[name], facts["units"][name], members)
+
+    holders = {}
+    for name, unit in units.items():
+        for path in state_directories(unit):
+            holders.setdefault(path, []).append(name)
+            check_holder(name, unit, path)
+    listed = {KEY_DIRECTORY if name == KEYS else f"/var/lib/{name}": name for name in entries}
+    for path, names in sorted(holders.items()):
+        require(path in listed, f"{', '.join(names)}: {path} is missing in the list")
+    for path, name in listed.items():
+        require(path in holders, f"no unit has the state of {name}")
+
+    credentials = words(units["exos.service"], "LoadCredential")
+    require(f"seed.json:{SEED}" in credentials, "exos.service does not get the seed")
+    require(f"checkpoint.der:{KEY_DIRECTORY}/checkpoint.der" in credentials,
+            "exos.service does not get the signing key")
+
+    # Incus, the storage, the bridge and everything else must work without exOS.
+    for name, unit in units.items():
+        if name in members or name == TARGET:
+            continue
+        used = {other for key in DEPENDENCIES for other in words(unit, key)} & (members | {TARGET})
+        require(not used, f"{name} depends on {', '.join(sorted(used))}")
+    return {name: version for name, (_, version) in entries.items()}
+
+
+def check_step(unit):
+    require(unit is not None, f"{STEP} is missing")
+    require(unit.get("ExecStart") == ["/bin/sh /usr/local/libexec/tama-storage.sh exos"],
+            f"{STEP} does not run the storage script")
+    require(unit.get("Type") == ["oneshot"] and unit.get("RemainAfterExit") == ["true"],
+            f"{STEP} must stay active after it has run")
+    require(not unit.get("ExecStop"), f"{STEP} must leave the pool to {STORAGE}")
+    require(STORAGE in words(unit, "Requires"), f"{STEP} does not require {STORAGE}")
+
+
+def check_member(name, unit, links, members):
+    # The rules of the image alone make a unit too, also if exOS does not define it.
+    require(unit.get("ExecStart"), f"{name} runs nothing")
+    conditions = unit.get("ConditionPathExists", [])
+    for path in (SEED, MARKER):
+        require(path in conditions, f"{name} starts without {path}")
+    require(TARGET in words(unit, "PartOf"), f"{name} does not restart with {TARGET}")
+    require(STORAGE in words(unit, "After"), f"{name} can stop after {STORAGE}")
+    require(unit.get("TimeoutStopSec") == ["20s"], f"{name} can hold up the export of the pool")
+    starters = {*links["wantedBy"], *links["requiredBy"]}
+    require(starters, f"nothing starts {name}")
+    for other in sorted({*starters, *words(unit, "Before")} - members - {TARGET}):
+        require(False, f"{other} starts or waits for {name}")
+
+
+def check_holder(name, unit, path):
+    for key in ("Requires", "After"):
+        require(STEP in words(unit, key), f"{name} has state and no {key}={STEP}")
+    require(path in unit.get("AssertPathIsMountPoint", []), f"{name} does not assert the mount of {path}")
+
+
+def resolve(root, path):
+    """The file in a dumped root that `path` names there. Links in it are absolute."""
+    parts, current = list(Path(path).parts), []
+    for _ in range(1000):
+        if not parts:
+            return root.joinpath(*current)
+        part = parts.pop(0)
+        if part == "/":
+            current = []
+        elif part == "..":
+            current = current[:-1]
+        elif root.joinpath(*current, part).is_symlink():
+            parts = [*Path(os.readlink(root.joinpath(*current, part))).parts, *parts]
+        else:
+            current.append(part)
+    raise ValueError(f"too many links in {path}")
+
+
+def check_root(root, system, expected):
+    """The finished disk has the evaluated list, and neither exOS state nor a Macus script."""
+    path = resolve(root, f"{system}/{LIST}")
+    require(path.is_file(), f"/{LIST} is missing in the image")
+    require(path.read_bytes() == expected.encode(), f"/{LIST} in the image differs from the evaluated one")
+    for pattern in STATE:
+        for found in (root / "var/lib").glob(pattern):
+            require(False, f"exOS state in the image: {found.relative_to(root)}")
+    require(not os.path.lexists(root / "usr/local/libexec"), "the image has guest scripts")
+    for parent, _, files in os.walk(root):
+        for name in files:
+            path = Path(parent) / name
+            require(not HELPER.fullmatch(name), f"guest script in the image: {path.relative_to(root)}")
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_size == SIGNING_KEY_SIZE:
+                require(not path.read_bytes().startswith(SIGNING_KEY),
+                        f"signing key in the image: {path.relative_to(root)}")
+
+
+def main():
+    print(json.dumps(check(json.load(sys.stdin)), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

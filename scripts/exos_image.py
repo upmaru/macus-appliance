@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import uuid
 
+from scripts import exos_state
 from scripts.appliance_config import require
 from scripts.image_artifacts import package
 from scripts.image_hygiene import check_hygiene
@@ -152,11 +153,33 @@ def flake_inputs():
     }
 
 
+def build_report(fields, facts, state_versions, repository, commit, workflow_run_url):
+    return {
+        "appliance_id": fields["appliance_id"],
+        "channel": fields["channel"],
+        "base": "exos",
+        "nixos_release": fields["nixos_release"],
+        "system_path": fields["system_path"],
+        "closure_sha256": fields["closure_sha256"],
+        "kernel_release": fields["kernel_release"],
+        "zfs_version": facts["zfs"],
+        "incus_version": facts["incus"],
+        "exos_state_versions": state_versions,
+        "flake_lock_sha256": hashlib.sha256((ROOT / "flake.lock").read_bytes()).hexdigest(),
+        "inputs": flake_inputs(),
+        "repository": repository,
+        "commit": commit,
+        "workflow_run_url": workflow_run_url,
+    }
+
+
 def build(channel, appliance_id, repository, commit, workflow_run_url, output):
     require(channel in CHANNELS, f"unknown channel {channel}")
     facts = json.loads(nix("eval", "--json", f".#appliances.{channel}"))
     require(facts["id"] == appliance_id,
             f"flake builds {facts['id']}; bump the channel release in nix/channels.nix")
+    state = json.loads(nix("eval", "--json", f".#exosState.{channel}"))
+    state_versions = exos_state.check(state)
     image_out = Path(nix("build", "--no-link", "--print-out-paths", f".#packages.aarch64-linux.exos-{channel}").strip())
     record_out = Path(nix("build", "--no-link", "--print-out-paths",
                           f".#packages.aarch64-linux.exos-{channel}-record").strip())
@@ -182,24 +205,10 @@ def build(channel, appliance_id, repository, commit, workflow_run_url, output):
         require((root / fields["system_path"].lstrip("/")).is_dir(), "image lacks its system")
         require(not (root / "etc/hostid").exists(), "image root carries /etc/hostid")
         check_hygiene(root, build_paths=(str(ROOT), str(work)))
+        exos_state.check_root(root, fields["system_path"], state["list"])
         remove_tree(root)
 
-        report = {
-            "appliance_id": appliance_id,
-            "channel": channel,
-            "base": "exos",
-            "nixos_release": fields["nixos_release"],
-            "system_path": fields["system_path"],
-            "closure_sha256": fields["closure_sha256"],
-            "kernel_release": fields["kernel_release"],
-            "zfs_version": facts["zfs"],
-            "incus_version": facts["incus"],
-            "flake_lock_sha256": hashlib.sha256((ROOT / "flake.lock").read_bytes()).hexdigest(),
-            "inputs": flake_inputs(),
-            "repository": repository,
-            "commit": commit,
-            "workflow_run_url": workflow_run_url,
-        }
+        report = build_report(fields, facts, state_versions, repository, commit, workflow_run_url)
         package(disk, output, report, manifest)
 
 

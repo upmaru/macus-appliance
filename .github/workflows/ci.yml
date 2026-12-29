@@ -111,3 +111,24 @@ jobs:
                 .startup.RemainAfterExit
               '
           done
+      - name: Check the exOS units and state list of both channels
+        run: |
+          for channel in lts stable; do
+            nix eval --json --no-update-lock-file ".#exosState.$channel" > "$RUNNER_TEMP/exos-state.json"
+            python3 -m scripts.exos_state < "$RUNNER_TEMP/exos-state.json"
+          done
+
+  exos-state:
+    # Evidence about the units and the pinned guest scripts on x86-64, not about an image.
+    name: exOS state units with ZFS in a VM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Enable KVM for the Nix build users
+        run: sudo chmod 666 /dev/kvm
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Start, restart, refuse and hand over the state
+        run: nix build -L --no-link --no-update-lock-file .#checks.x86_64-linux.exos-state
