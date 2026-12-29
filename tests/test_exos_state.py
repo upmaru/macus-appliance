@@ -17,6 +17,7 @@ STEP = f"""{MEMBER}After=tama-storage.service
 Requires=tama-storage.service
 
 [Service]
+TimeoutStopSec=20s
 ExecStart=/bin/sh /usr/local/libexec/tama-storage.sh exos
 RemainAfterExit=true
 Type=oneshot
@@ -27,11 +28,13 @@ UNITS = {
 Before=exos.service
 
 [Service]
+TimeoutStopSec=20s
 ReadWritePaths=-/var/lib/tama-exos
 """,
     "exos.service": f"""{STATEFUL}AssertPathIsMountPoint=/var/lib/exos
 
 [Service]
+TimeoutStopSec=20s
 LoadCredential=seed.json:/var/lib/exos-seed/seed.json
 LoadCredential=checkpoint.der:/var/lib/tama-exos/checkpoint.der
 StateDirectory=exos
@@ -39,9 +42,10 @@ StateDirectory=exos
     "exos-test.service": f"""{STATEFUL}AssertPathIsMountPoint=/var/lib/exos-test
 
 [Service]
+TimeoutStopSec=20s
 StateDirectory=exos-test
 """,
-    "exos-router.service": f"{MEMBER}After=tama-storage.service\n",
+    "exos-router.service": f"{MEMBER}After=tama-storage.service\n\n[Service]\nTimeoutStopSec=20s\n",
     "tama-exos.target": "[Unit]\n",
     "tama-storage.service": "[Unit]\nBefore=incus.socket incus.service tama-bridge.service\n",
     "tama-bridge.service": "[Unit]\nAfter=tama-storage.service\nRequires=tama-storage.service\n",
@@ -142,6 +146,7 @@ class ContractTest(unittest.TestCase):
                 self.refused(f"{name} does not restart", self.without(name, "PartOf=tama-exos.target\n"))
                 self.refused(f"{name} can stop after",
                              self.without(name, "After=tama-storage.service", "After=basic.target"))
+                self.refused(f"{name} can hold up", self.without(name, "TimeoutStopSec=20s\n"))
                 self.refused(f"multi-user.target starts or waits for {name}",
                              lambda broken, name=name: broken["units"][name]["wantedBy"].append("multi-user.target"))
                 self.refused(f"nothing starts {name}",

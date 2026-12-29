@@ -24,6 +24,9 @@ let
     # units that run, and the step may have failed.
     after = [ storage ];
     unitConfig.ConditionPathExists = [ "/var/lib/tama-guest/enabled" seedFile ];
+    # Macus gives the whole guest 60 seconds to stop, and the pool can be exported only
+    # after these units have ended. An Erlang release misses a stop while it boots.
+    serviceConfig.TimeoutStopSec = "20s";
   };
   started = { wantedBy = mkForce [ target ]; };
   # `path` has to be a mounted dataset, whatever the step has reported.

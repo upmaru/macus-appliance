@@ -100,7 +100,7 @@ The bootstrap writes `/var/lib/tama-guest/enabled` after it verifies the image, 
 
 The units of exOS start only if the marker and the seed `/var/lib/exos-seed/seed.json` exist, which the guest helper writes when the Mac delivers it. Then it restarts `tama-exos.target`.
 
-exOS, its key step and each provider require the state step, and each asserts that its own directory is a mount point. So no service starts on the root disk, also if the step was wrong. All of them stop before `tama-storage.service` exports the pool. Incus, the storage and the bridge do not depend on any of these units.
+exOS, its key step and each provider require the state step, and each asserts that its own directory is a mount point. So no service starts on the root disk, also if the step was wrong. All of them stop before `tama-storage.service` exports the pool, within 20 seconds, because Macus gives the guest 60. Incus, the storage and the bridge do not depend on any of these units.
 
 `/etc/macus-exos-state` tells the state step what to mount. It has one line for each directory: the name, the user ID and the state version.
 

@@ -4,7 +4,7 @@
 
 ### Requirement: exOS units on the data disk
 
-Each exOS image SHALL carry `tama-exos-state.service`, which runs `tama-storage.sh exos` after `tama-storage.service`, and `tama-exos.target`, which holds that step, the checkpoint key step, exOS, its router and each enabled provider. The key step, exOS and each provider SHALL require the state step and SHALL assert that their own directory is a mount point. None of the units SHALL start before the exOS seed file exists and the bootstrap has enabled the appliance. Each SHALL stop before `tama-storage.service` does. Incus, the storage service, the bootstrap and the bridge SHALL NOT require, want or wait for any of them. A restart of the target SHALL restart all of them. The image SHALL NOT contain the scripts that these units run.
+Each exOS image SHALL carry `tama-exos-state.service`, which runs `tama-storage.sh exos` after `tama-storage.service`, and `tama-exos.target`, which holds that step, the checkpoint key step, exOS, its router and each enabled provider. The key step, exOS and each provider SHALL require the state step and SHALL assert that their own directory is a mount point. None of the units SHALL start before the exOS seed file exists and the bootstrap has enabled the appliance. Each SHALL stop before `tama-storage.service` does, within 20 seconds. Incus, the storage service, the bootstrap and the bridge SHALL NOT require, want or wait for any of them. A restart of the target SHALL restart all of them. The image SHALL NOT contain the scripts that these units run.
 
 #### Scenario: No seed yet
 

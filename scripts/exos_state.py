@@ -146,6 +146,7 @@ def check_member(name, unit, links, members):
         require(path in conditions, f"{name} starts without {path}")
     require(TARGET in words(unit, "PartOf"), f"{name} does not restart with {TARGET}")
     require(STORAGE in words(unit, "After"), f"{name} can stop after {STORAGE}")
+    require(unit.get("TimeoutStopSec") == ["20s"], f"{name} can hold up the export of the pool")
     starters = {*links["wantedBy"], *links["requiredBy"]}
     require(starters, f"nothing starts {name}")
     for other in sorted({*starters, *words(unit, "Before")} - members - {TARGET}):

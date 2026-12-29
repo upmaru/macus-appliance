@@ -25,6 +25,7 @@ The design was accepted in upmaru/macus: [`keep-exos-state-on-data-disk`](https:
 
 - `tama-exos.target` wants all of them except the key step, which exOS brings along. Each is `PartOf=` the target, so a restart of the target restarts what runs and starts what does not. The target itself also starts when one of them fails. The guest helper then reads the reason.
 - Each unit is ordered after `tama-storage.service` itself, not only after the state step. So systemd stops it before the pool is exported, also when the state step has failed.
+- Each has 20 seconds to stop. Macus gives the whole guest 60, and systemd's own limit is 90. A release can need the limit: Erlang loses a stop signal that arrives while it boots. A kill is safe, because exOS and the SDK write through SQLite.
 - `exos.service` and the providers no longer start with `multi-user.target`.
 - The router has no state and does not wait for the state step. While exOS is off, it answers `exos_unavailable` instead of closing the connection.
 - Nothing here appears in a unit of Incus, the storage or the bridge.

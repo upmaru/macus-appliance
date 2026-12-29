@@ -200,6 +200,11 @@ pkgs.testers.runNixOSTest {
         root.succeed("systemctl start tama-bootstrap.service", timeout=600)
         incus_works(root)
 
+    def on_root(root, path):
+        """What lies where a dataset is not mounted. ZFS may have removed the directory too."""
+        root.fail(f"findmnt {path}")
+        return root.succeed(f"ls -A {path} 2>/dev/null || true")
+
     def halt(root):
         # For the target alone, systemctl would not wait until its units have stopped.
         root.succeed(f"systemctl stop tama-exos.target {step} 'exos*.service'")
@@ -311,7 +316,7 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(show(first, "exos.service", "AssertResult"), "no")
         unmount(first, "keys")
         for path in paths.values():
-            t.assertEqual(first.succeed(f"ls -A {path}"), "", path)
+            t.assertEqual(on_root(first, path), "", path)
         first.succeed(f"rm -r {override} && systemctl daemon-reload")
         helper(first, "restart")
         wait_until_ready(first)
@@ -350,7 +355,7 @@ pkgs.testers.runNixOSTest {
         wait_until_ready(first)
         t.assertEqual(active(first), units[:-1])
         first.fail("zfs list tama-data/exos/exos-test")
-        t.assertEqual(first.succeed("ls -A /var/lib/exos-test"), "")
+        t.assertEqual(on_root(first, paths["exos-test"]), "")
         first.succeed("zfs rename tama-data/saved tama-data/exos/exos-test")
         helper(first, "restart")
         wait_until_ready(first)
@@ -364,7 +369,7 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(active(first), ["exos-router.service"])
         first.fail("zfs list tama-data/exos")
         for path in paths.values():
-            t.assertEqual(first.succeed(f"ls -A {path}"), "", path)
+            t.assertEqual(on_root(first, path), "", path)
         incus_works(first)
         first.succeed("zfs rename tama-data/saved tama-data/exos")
         helper(first, "restart")
