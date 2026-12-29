@@ -403,8 +403,12 @@ pkgs.testers.runNixOSTest {
         t.assertGreaterEqual(journal(second), entries)
         use(second)
 
-    unmount(second, *state, "exos-more")
-    second.succeed("zfs snapshot -r tama-data/exos@second")
+    def content(root, path):
+        """Every file with its content, owner, mode and time."""
+        return root.succeed(f"tar --sort=name --numeric-owner -C {path} -cf - . | sha256sum")
+
+    halt(second)
+    contents = {name: content(second, path) for name, path in paths.items()}
     record = second.succeed("zfs get -Ho value tama:exos-state tama-data")
     second.shutdown()
 
@@ -419,7 +423,9 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(ready(first), 503)
         incus_works(first)
         t.assertEqual(first.succeed("zfs get -Ho value tama:exos-state tama-data"), record)
-        written = first.succeed("zfs get -r -t filesystem -Hpo value written tama-data/exos").split()
-        t.assertEqual(written, ["0"] * 5)
+        for name, path in paths.items():
+            t.assertEqual(on_root(first, path), "", path)
+            first.succeed(f"mkdir -p /mnt/{name} && mount -t zfs -o ro,zfsutil tama-data/exos/{name} /mnt/{name}")
+            t.assertEqual(content(first, f"/mnt/{name}"), contents[name], name)
   '';
 }
