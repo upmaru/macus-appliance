@@ -116,6 +116,7 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = { nodes, ... }: ''
+    import hashlib
     import json
     import re
     import shlex
@@ -126,6 +127,7 @@ pkgs.testers.runNixOSTest {
     key_step = "exos-checkpoint-key.service"
     units = [step, key_step, "exos.service", "exos-router.service", "exos-test.service"]
     private_key = "/var/lib/tama-exos/checkpoint.der"
+    policy_directory = "/var/lib/exos-policy"
 
     def show(root, unit, name):
         return root.succeed(f"systemctl show -P {name} {unit}").strip()
@@ -172,6 +174,60 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(answer["status"], 200, answer)
         t.assertGreater(journal(root, "max(sequence)"), before)
         t.assertGreater(int(root.succeed(requests)), count)
+
+    def write_baseline(revision):
+        """Its path and hash. It has every field that Macus writes, so an exOS that is too old
+        for one of them refuses it."""
+        owner = ["macus:owner"]
+        agents = {
+            "principals": [],
+            "new_principals": [{"gateway": "macus", "prefix": "agent:"}],
+            "targets": ["exos-test"],
+            "namespaces": ["agents"],
+        }
+        size = {"memory_bytes": 3 * 1024**3, "disk_bytes": 24 * 1024**3}
+        create = ["incus_instance_create"]
+        document = {
+            "format": "exos-policy/1", "kind": "baseline", "issuer": "macus", "target": "exos-test",
+            "revision": revision, "owners": owner,
+            "capacity": [{
+                "target": "exos-test", **size,
+                "keep_free_memory_bytes": 512 * 1024**2, "keep_free_disk_bytes": 4 * 1024**3,
+            }],
+            "grants": [
+                {**agents, "id": "reads", "operations": ["incus_instance_list"], "approval": "restricted"},
+                {
+                    **agents, "id": "creates", "operations": create, "approval": "always",
+                    "limits": {"cpu": 4, **size}, "images": ["0" * 64], "image_remotes": ["local"],
+                    "instance_types": ["container"], "profiles": ["default"], "networks": ["incusbr0"],
+                    "device_types": ["disk", "nic"], "config_keys": ["limits.cpu", "limits.memory"],
+                },
+            ],
+            "approvers": [
+                {"principals": owner, "targets": ["exos-test"], "operations": create, "namespaces": ["agents"]}
+            ],
+            "operator_readers": [{"principals": owner, "targets": ["exos-test"]}],
+        }
+        data = json.dumps(document).encode()
+        name = f"baseline-{revision}.json"
+        (first.shared_dir / name).write_bytes(data)
+        return f"/tmp/shared/{name}", hashlib.sha256(data).hexdigest()
+
+    def wait_for_policy(root, state, sha256, revision):
+        """Until exOS says this about its file. It looks at it every five seconds."""
+        report = None
+        for _ in range(60):
+            report = helper(root, "policy")["report"]
+            if report and (report["document"]["state"], report["document"]["sha256"]) == (state, sha256):
+                break
+            root.sleep(1)
+        t.assertEqual(report and report["document"], {"state": state, "reason": None, "sha256": sha256})
+        t.assertEqual((report["mode"], report["target"]), ("baseline", "exos-test"))
+        t.assertEqual(report["active"] and report["active"]["revision"], revision)
+
+    def policy_files(root):
+        """The directory and everything in it, with owner, group and mode."""
+        return root.succeed(f"find {policy_directory} -printf '%P %U:%g %m\\n' | sort").splitlines()
 
     def digest(root):
         return root.succeed(f"sha256sum < {private_key}").split()[0]
@@ -241,7 +297,10 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(active(first), [])
         for unit in units:
             t.assertEqual(show(first, unit, "ConditionResult"), "no", unit)
-        t.assertEqual(first.succeed("ls -d /var/lib/exos* /var/lib/tama-exos /run/tama-exos-state 2>/dev/null || true"), "")
+        found = first.succeed("ls -d /var/lib/exos* /var/lib/tama-exos /run/tama-exos-state 2>/dev/null || true")
+        t.assertEqual(found.split(), [policy_directory])
+        t.assertEqual(policy_files(first), [" 0:exos 750"])
+        t.assertEqual(helper(first, "policy"), {"state": "missing", "sha256": None, "report": None})
         first.fail("zfs list tama-data/exos")
         t.assertEqual(helper(first, "health")["state"], "absent")
 
@@ -270,8 +329,25 @@ pkgs.testers.runNixOSTest {
             t.assertEqual(first.succeed(f"stat -c '%U:%G %u:%g %a' {path}").strip(), f"{owners[name]} 700")
         t.assertEqual(first.succeed(f"stat -c '%U %a %s' {private_key}").strip(), "root 400 54")
         t.assertEqual(show(first, "incus.service", "MainPID"), incus)
+        # All of this without a baseline.
+        wait_for_policy(first, "missing", None, None)
         use(first)
         key = digest(first)
+
+    with subtest("exOS takes a baseline while it runs, and cannot change it"):
+        process = show(first, "exos.service", "MainPID")
+        baseline, sha256 = write_baseline(1)
+        answer = helper(first, f"policy {baseline}")
+        t.assertEqual((answer["state"], answer["sha256"]), ("installed", sha256))
+        wait_for_policy(first, "active", sha256, 1)
+        t.assertEqual(policy_files(first), [" 0:exos 750", "baseline.json 0:exos 640"])
+        first.succeed(f"runuser -u exos -- cat {policy_directory}/baseline.json | cmp - {baseline}")
+        for command in ["tee -a {}/baseline.json", "touch {}/other", "rm -f {}/baseline.json"]:
+            first.fail(f"runuser -u exos -- {command.format(policy_directory)} < /dev/null")
+        # Another account cannot even read it.
+        first.fail(f"runuser -u nobody -- cat {policy_directory}/baseline.json")
+        t.assertEqual(show(first, "exos.service", "MainPID"), process)
+        use(first)
 
     with subtest("One restart of the target restarts all of exOS and nothing else"):
         def runs():
@@ -294,6 +370,7 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(active(first), units)
         t.assertEqual(digest(first), key)
         t.assertGreaterEqual(journal(first), entries)
+        wait_for_policy(first, "active", sha256, 1)
         use(first)
         first.wait_for_unit("tama-bridge.service")
         incus_works(first)
@@ -385,6 +462,12 @@ pkgs.testers.runNixOSTest {
     second.start()
     provision(second, "${nodes.second.system.build.macusRecord}", adopt=guid)
 
+    with subtest("Another root has no baseline until the Mac sends it, which is before the seed"):
+        t.assertEqual(helper(second, "policy"), {"state": "missing", "sha256": None, "report": None})
+        answer = helper(second, f"policy {baseline}")
+        t.assertEqual(answer, {"state": "installed", "sha256": sha256, "report": None})
+        t.assertEqual(active(second), [])
+
     with subtest("Another root with other users and a new provider has the same state"):
         # As an image would have it whose exOS writes another format.
         text = second.succeed("cat /etc/macus-exos-state")
@@ -401,7 +484,15 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(second.succeed("stat -c %U /var/lib/exos/exos.db /var/lib/exos-test/requests").split(), ["exos", "exos-test"])
         t.assertEqual(digest(second), key)
         t.assertGreaterEqual(journal(second), entries)
+        wait_for_policy(second, "active", sha256, 1)
         use(second)
+
+    with subtest("exOS keeps the baseline that it has when the file is gone, and takes a newer one"):
+        second.succeed(f"rm {policy_directory}/baseline.json")
+        wait_for_policy(second, "missing", None, 1)
+        baseline, sha256 = write_baseline(2)
+        helper(second, f"policy {baseline}")
+        wait_for_policy(second, "active", sha256, 2)
 
     def content(root, path):
         """Every file with its content, owner, mode and time."""
