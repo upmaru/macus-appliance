@@ -32,14 +32,14 @@ The module of exOS does the rest: it makes the directory with systemd-tmpfiles, 
 
 | exOS | What it can do |
 | --- | --- |
-| `46302a8`, pinned now | It does not have the options, so the image does not evaluate |
+| `46302a8`, pinned before | It does not have the options, so the image does not evaluate |
 | From `6d71145` | It has them, but refuses the baseline of Macus as `policy_malformed`, because it does not know the field `capacity` |
 | **From `c8fb5e7`** | It takes the baseline of Macus. **This is the lowest that works** |
-| `6cee675` | The commit for which upmaru/macus checked its documents. **Recommended** |
+| `6cee675`, **pinned now** | The commit for which upmaru/macus checked its documents |
 
 nixpkgs is the same in all of them, so the kernel, ZFS and Incus do not change.
 
-The Macus commit for the VM test needs the guest helper with `PUT /policy`, from [upmaru/macus#210](https://github.com/upmaru/macus/pull/210).
+The VM test needs the guest helper with `PUT /policy`. The pinned Macus commit `7757622` is the merge of [upmaru/macus#210](https://github.com/upmaru/macus/pull/210).
 
 ### 3. Without a baseline
 
@@ -77,5 +77,5 @@ It covers exOS without a file, a file while exOS runs, exOS trying to change it,
 
 ## Risks
 
-- **The pinned exOS changes more than the policy.** It is 30 merged pull requests ahead. The VM test covers what the image uses of it.
+- **The pinned exOS changes more than the policy.** It is 30 merged pull requests ahead of the one before. The VM test covers what the image uses of it.
 - **exOS has no release yet.** Its tables changed and its state version is still 1. A data disk that ran a draft image with exOS state may have to start with empty exOS state.

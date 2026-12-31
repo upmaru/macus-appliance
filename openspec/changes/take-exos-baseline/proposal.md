@@ -11,7 +11,7 @@ This is task B1 of [`deliver-exos-baseline`](https://github.com/upmaru/macus/blo
 - **Policy settings:** both channels set the mode `baseline`, the issuer `macus` and the directory `/var/lib/exos-policy`. exOS makes the directory at each start of the appliance, on the root disk like the seed. Only root can write it.
 - **Checks:** CI refuses an image without one of the three settings, or with a directory that somebody else could write. The image build refuses a finished disk with a policy document in it.
 - **VM test:** it starts exOS without a baseline, gives it one while it runs, restarts it, and moves to another root.
-- **Inputs:** `flake.lock` has to move exOS and the Macus commit of the test. See the tasks.
+- **Inputs:** `flake.lock` moves exOS to a commit with these options, and Macus, which only the test uses, to one with the guest helper for the baseline.
 - Both channels get release 5.
 
 ## Capabilities
