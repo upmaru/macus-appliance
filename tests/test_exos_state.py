@@ -5,7 +5,8 @@ import tempfile
 import unittest
 
 from scripts.exos_image import build_report
-from scripts.exos_state import SIGNING_KEY, check, check_root, parse_list, resolve, state_versions
+from scripts.exos_state import POLICY_LIMIT, SIGNING_KEY, check, check_root, parse_list, resolve
+from scripts.exos_state import state_versions
 
 
 CONDITIONS = """ConditionPathExists=/var/lib/tama-guest/enabled
@@ -40,6 +41,9 @@ TimeoutStopSec=20s
 LoadCredential=seed.json:/var/lib/exos-seed/seed.json
 LoadCredential=checkpoint.der:/var/lib/tama-exos/checkpoint.der
 StateDirectory=exos
+Environment="EXOS_POLICY_FILE=/var/lib/exos-policy/baseline.json"
+Environment="EXOS_POLICY_ISSUER=macus"
+Environment="EXOS_POLICY_MODE=baseline"
 """,
     "exos-test.service": f"""{STATEFUL}AssertPathIsMountPoint=/var/lib/exos-test
 
@@ -82,6 +86,10 @@ def facts():
                                             LINKS.get(name, (["tama-exos.target"], [])), strict=True))}
             for name, text in UNITS.items()
         },
+        "tmpfiles": [
+            {"path": "/run/tama-exos", "type": "d", "user": "root", "group": "root", "mode": "0755"},
+            {"path": "/var/lib/exos-policy", "type": "d", "user": "root", "group": "exos", "mode": "0750"},
+        ],
     }
 
 
@@ -204,6 +212,27 @@ class ContractTest(unittest.TestCase):
                              lambda broken, name=name, key=key: broken["users"][name].update({key: 460}))
         self.refused("is not at", lambda broken: broken["state"]["keys"].update(path="/var/lib/exos-key"))
 
+    def test_exos_takes_the_baseline_of_macus(self):
+        for name, value, other in (("MODE", "baseline", "standalone"), ("ISSUER", "macus", "opsmaru"),
+                                   ("FILE", "/var/lib/exos-policy/baseline.json", "/srv/baseline.json")):
+            with self.subTest(name=name):
+                line = f'Environment="EXOS_POLICY_{name}={value}"\n'
+                self.refused(f"does not have EXOS_POLICY_{name}={value}", self.without("exos.service", line))
+                self.refused(f"does not have EXOS_POLICY_{name}={value}",
+                             self.without("exos.service", line, line.replace(value, other)))
+
+    def test_only_root_can_write_the_policy_directory(self):
+        message = "is not made for root and the group exos alone"
+        self.refused(message, lambda broken: broken["tmpfiles"].pop())
+        for change in ({"path": "/var/lib/exos-other"}, {"type": "D"}, {"user": "exos"}, {"group": "root"},
+                       {"mode": "0770"}, {"mode": "0755"}):
+            with self.subTest(change=change):
+                self.refused(message, lambda broken, change=change: broken["tmpfiles"][-1].update(change))
+        # Such a rule would bring a baseline with the image.
+        self.refused(message, lambda broken: broken["tmpfiles"].append(
+            {"path": "/var/lib/exos-policy/baseline.json", "type": "C", "user": "root", "group": "exos",
+             "mode": "0640"}))
+
 
 class RootTest(unittest.TestCase):
     def setUp(self):
@@ -241,9 +270,24 @@ class RootTest(unittest.TestCase):
         path.write_bytes(bytes(54))
         check_root(self.root, SYSTEM, LIST)
 
+    def test_a_policy_under_any_name(self):
+        path = self.root / "nix/store/3-innocent"
+        for text in ('{"format":"exos-policy/1","kind":"baseline"}', '\n { "kind": "owner_grants",'
+                     + " " * 100 + '"format": "exos-policy/1" }', '{"format":"exos-policy/2"}'):
+            with self.subTest(text=text):
+                path.write_text(text)
+                self.refused("exOS policy in the image: nix/store/3-innocent")
+        # Code and documents that only name the format are none, and exOS reads no larger file.
+        for text in ("", "{", '{"a":' * 50_000, "[]", '{"format":1}', '{"format":"exos-policy-report/1"}',
+                     'format = "exos-policy/1"', '{"text":"exos-policy/1"}',
+                     '{"format":"exos-policy/1"}' + " " * POLICY_LIMIT):
+            with self.subTest(text=text[:40]):
+                path.write_text(text)
+                check_root(self.root, SYSTEM, LIST)
+
     def test_state_and_scripts(self):
         for path in ("var/lib/exos", "var/lib/exos-seed", "var/lib/exos-test", "var/lib/tama-exos",
-                     "usr/local/libexec"):
+                     "var/lib/exos-policy", "usr/local/libexec"):
             with self.subTest(path=path):
                 (self.root / path).mkdir(parents=True)
                 self.refused("exOS state|guest scripts")

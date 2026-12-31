@@ -65,6 +65,13 @@
           inherit (user) uid;
           inherit (config.config.users.groups.${user.group}) gid;
         }) (lib.filterAttrs (name: _: lib.hasPrefix "exos" name) config.config.users.users);
+        # The files and directories in `systemd.tmpfiles.settings`, as exOS makes its own.
+        tmpfiles = lib.concatLists (lib.concatLists (lib.mapAttrsToList (_:
+          lib.mapAttrsToList (path: lib.mapAttrsToList (_: rule: {
+            inherit path;
+            inherit (rule) type user group mode;
+          }))
+        ) config.config.systemd.tmpfiles.settings));
       }) configurations;
 
       checks.x86_64-linux.exos-state = import ./nix/tests/exos-state.nix {
