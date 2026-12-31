@@ -205,13 +205,14 @@ def is_policy(path):
     """Whether a file is a policy document of exOS, under any name."""
     with path.open("rb") as stream:
         start = stream.read(64)
-        if not start.lstrip().startswith(b"{"):
+        # JSON can start with any amount of whitespace, so whitespace alone says nothing yet.
+        if start.strip() and not start.lstrip().startswith(b"{"):
             return False
         try:
             document = json.loads(start + stream.read())
         except (ValueError, RecursionError):
             return False
-    return str(document.get("format")).startswith(POLICY_FORMAT)
+    return isinstance(document, dict) and str(document.get("format")).startswith(POLICY_FORMAT)
 
 
 def check_root(root, system, expected):

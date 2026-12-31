@@ -12,6 +12,7 @@ from scripts.exos_state import state_versions
 CONDITIONS = """ConditionPathExists=/var/lib/tama-guest/enabled
 ConditionPathExists=/var/lib/exos-seed/seed.json
 """
+POLICY = '{"format":"exos-policy/1"}'
 MEMBER = f"[Unit]\nPartOf=tama-exos.target\n{CONDITIONS}"
 STATEFUL = f"{MEMBER}Requires=tama-exos-state.service\nAfter=tama-storage.service tama-exos-state.service\n"
 STEP = f"""{MEMBER}After=tama-storage.service
@@ -273,15 +274,21 @@ class RootTest(unittest.TestCase):
     def test_a_policy_under_any_name(self):
         path = self.root / "nix/store/3-innocent"
         for text in ('{"format":"exos-policy/1","kind":"baseline"}', '\n { "kind": "owner_grants",'
-                     + " " * 100 + '"format": "exos-policy/1" }', '{"format":"exos-policy/2"}'):
+                     + " " * 100 + '"format": "exos-policy/1" }', '{"format":"exos-policy/2"}',
+                     # The search first looks at 64 bytes, and whitespace can fill them.
+                     " " * 63 + POLICY, " " * 64 + POLICY, " \t\r\n" * 50_000 + POLICY,
+                     " " * (POLICY_LIMIT - len(POLICY)) + POLICY,
+                     # exOS accepts escapes also in names.
+                     '{"\\u0066ormat":"\\u0065xos-policy\\/1"}'):
             with self.subTest(text=text):
                 path.write_text(text)
                 self.refused("exOS policy in the image: nix/store/3-innocent")
         # Code and documents that only name the format are none, and exOS reads no larger file.
         for text in ("", "{", '{"a":' * 50_000, "[]", '{"format":1}', '{"format":"exos-policy-report/1"}',
                      'format = "exos-policy/1"', '{"text":"exos-policy/1"}',
-                     '{"format":"exos-policy/1"}' + " " * POLICY_LIMIT):
-            with self.subTest(text=text[:40]):
+                     POLICY + " " * POLICY_LIMIT, " " * 64, " \t\r\n" * 50_000,
+                     *(" " * 1000 + value for value in ("[]", "1", "null", '"exos-policy/1"', f"[{POLICY}]", "text"))):
+            with self.subTest(text=text[:40], end=text[-40:]):
                 path.write_text(text)
                 check_root(self.root, SYSTEM, LIST)
 
