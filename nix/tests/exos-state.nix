@@ -215,15 +215,15 @@ pkgs.testers.runNixOSTest {
 
     def wait_for_policy(root, state, sha256, revision):
         """Until exOS says this about its file. It looks at it every five seconds."""
-        report = None
+        document = {"state": state, "reason": None, "sha256": sha256}
         for _ in range(60):
             report = helper(root, "policy")["report"]
-            if report and (report["document"]["state"], report["document"]["sha256"]) == (state, sha256):
-                break
+            if report and report["document"] == document:
+                t.assertEqual((report["mode"], report["target"]), ("baseline", "exos-test"))
+                t.assertEqual(report["active"] and report["active"]["revision"], revision)
+                return
             root.sleep(1)
-        t.assertEqual(report and report["document"], {"state": state, "reason": None, "sha256": sha256})
-        t.assertEqual((report["mode"], report["target"]), ("baseline", "exos-test"))
-        t.assertEqual(report["active"] and report["active"]["revision"], revision)
+        raise Exception(f"exOS never reported {document}, but {helper(root, 'policy')}")
 
     def policy_files(root):
         """The directory and everything in it, with owner, group and mode."""
