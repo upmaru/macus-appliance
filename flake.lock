@@ -5,11 +5,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1798558270,
-        "narHash": "sha256-4F91g99r77RNIA25z+f0+SqpiKvtrTzM+5r/dKf4s80=",
+        "lastModified": 1798725802,
+        "narHash": "sha256-RqYm2wq6f6h24wn1aWf239YwsZG13Q71V/BXHiOnTzM=",
         "owner": "upmaru",
         "repo": "exos",
-        "rev": "46302a888da961c11227879c415d04584e010f59",
+        "rev": "6cee675d91adbf1120f44fd5c574fa36fde3e0e1",
         "type": "github"
       },
       "original": {
@@ -22,11 +22,11 @@
     "macus": {
       "flake": false,
       "locked": {
-        "lastModified": 1798556054,
-        "narHash": "sha256-/WF2a9+162qcYc6O+1rRkoJraM2UKLD6ctrR0Y90xio=",
+        "lastModified": 1798737697,
+        "narHash": "sha256-S8TpRM/S4svgjnWU/iH/OIjo/PasVx3kLkQo4KNr90c=",
         "owner": "upmaru",
         "repo": "macus",
-        "rev": "35ff9e683598a9beaabe9f0e7deec0225c64bb5e",
+        "rev": "77576220c0e42ea5b7ff5b6607a83e48dbe99b3c",
         "type": "github"
       },
       "original": {
