@@ -120,6 +120,21 @@ keys 0 1
 
 To add a provider, enable it in the image, give it a number and state its version in its package. Without one of them the image does not evaluate. The list and the rules for its unit follow by themselves.
 
+### Baseline of the exOS policy
+
+Each image sets `services.exos.policy` to the mode `baseline`, the issuer `macus` and the directory `/var/lib/exos-policy`. The baseline is the most that agents can ever get from exOS. Macus writes it, and the guest helper stores it. **No image contains one.**
+
+| Path | Owner and mode | Made by |
+| --- | --- | --- |
+| `/var/lib/exos-policy` | `root:exos`, `0750` | The image, at each start and before the helper. It is on the root disk, so a new root has an empty one |
+| `/var/lib/exos-policy/baseline.json` | `root:exos`, `0640` | The guest helper, in one step: a temporary file beside it, then a rename |
+| `/run/exos/policy.json` | `exos`, `0600` | exOS. It says what became of the file |
+
+- **exOS only reads the file.** It takes a new one within five seconds, without a restart.
+- **The directory tells the helper that the image takes a baseline.** Without it the helper answers `unsupported` and writes nothing.
+- **Without a baseline** Incus, the bridge and exOS run. exOS refuses every governed operation, as it did before images had this directory.
+- **A baseline that is gone or refused** changes nothing: exOS keeps the last one that it accepted, in its state on the data disk.
+
 ### Release assets
 
 The asset names and archive rules are the same as format 1. The build report holds these fields.

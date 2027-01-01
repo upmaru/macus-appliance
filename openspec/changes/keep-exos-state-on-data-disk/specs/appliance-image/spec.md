@@ -9,7 +9,7 @@ Each exOS image SHALL carry `tama-exos-state.service`, which runs `tama-storage.
 #### Scenario: No seed yet
 
 - **WHEN** an appliance has started and the Mac has not delivered an exOS seed
-- **THEN** Incus and the bridge run, no exOS unit has started, and the pool and the root disk have nothing of exOS
+- **THEN** Incus and the bridge run, no exOS unit has started, and the pool and the root disk have no state of exOS
 
 #### Scenario: State step refused
 

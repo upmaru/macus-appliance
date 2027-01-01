@@ -33,9 +33,9 @@ The exOS images come from `flake.nix`. `flake.lock` pins exOS and, through it, n
 
 Before building a changed image, bump the channel's `release` in `nix/channels.nix`. Run **exOS appliance image** manually with the channel, a full reviewed source commit SHA and the ID the flake builds, such as `exos-26.05-lts-1`. Check the ID locally with `nix eval --json .#appliances`. Dry runs and draft releases work as for Alpine images.
 
-The workflow builds the disk with systemd-repart on `ubuntu-24.04-arm`, reads the records out of the root partition with `debugfs`, checks them against the manifest, dumps the root file system for the hygiene checks and the [exOS state](image-contract.md#exos-state-on-the-data-disk) checks, and packages the same assets. It does not boot the image.
+The workflow builds the disk with systemd-repart on `ubuntu-24.04-arm`, reads the records out of the root partition with `debugfs`, checks them against the manifest, dumps the root file system for the hygiene checks, the [exOS state](image-contract.md#exos-state-on-the-data-disk) checks and a search for a [policy of exOS](image-contract.md#baseline-of-the-exos-policy), and packages the same assets. It does not boot the image.
 
-CI checks the exOS units and the state list of both channels without building an image, and starts them in an x86-64 VM with ZFS. That test alone uses the guest scripts of the Macus commit in `flake.lock`, so move the commit when those scripts change. The test shows only that the units and the scripts fit together. It uses no image, so it is no boot, ZFS or hardware evidence for one. Macus records that evidence in its hardware acceptance.
+CI checks the exOS units, the state list and the policy settings of both channels without building an image, and starts them in an x86-64 VM with ZFS. That test alone uses the guest scripts of the Macus commit in `flake.lock`, so move the commit when those scripts change. The test shows only that the units and the scripts fit together. It uses no image, so it is no boot, ZFS or hardware evidence for one. Macus records that evidence in its hardware acceptance.
 
 Delete `nix/zfs.nix` and use `zfs_2_4` for `stable` once nixpkgs packages ZFS 2.4.5 or later.
 

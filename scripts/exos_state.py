@@ -2,8 +2,8 @@
 
     nix eval --json .#exosState.lts | python3 -m scripts.exos_state
 
-The input is what Nix evaluated for the image: its unit files, the list of exOS state and the
-users. docs/image-contract.md has the contract.
+The input is what Nix evaluated for the image: its unit files, the list of exOS state, the
+users and the directories that it makes. docs/image-contract.md has the contract.
 """
 import json
 import os
@@ -20,6 +20,16 @@ KEYS = "keys"
 KEY_DIRECTORY = "/var/lib/tama-exos"
 SEED = "/var/lib/exos-seed/seed.json"
 MARKER = "/var/lib/tama-guest/enabled"
+# Macus writes the baseline here, and exOS only reads it.
+POLICY_DIRECTORY = "/var/lib/exos-policy"
+POLICY = {
+    "EXOS_POLICY_MODE": "baseline",
+    "EXOS_POLICY_ISSUER": "macus",
+    "EXOS_POLICY_FILE": f"{POLICY_DIRECTORY}/baseline.json",
+}
+# Any version and kind of a policy document, and the largest one that exOS reads.
+POLICY_FORMAT = "exos-policy/"
+POLICY_LIMIT = 256 * 1024
 STORAGE = "tama-storage.service"
 STEP = "tama-exos-state.service"
 TARGET = "tama-exos.target"
@@ -120,6 +130,7 @@ def check(facts):
     require(f"seed.json:{SEED}" in credentials, "exos.service does not get the seed")
     require(f"checkpoint.der:{KEY_DIRECTORY}/checkpoint.der" in credentials,
             "exos.service does not get the signing key")
+    check_policy(units["exos.service"], facts["tmpfiles"])
 
     # Incus, the storage, the bridge and everything else must work without exOS.
     for name, unit in units.items():
@@ -155,6 +166,17 @@ def check_member(name, unit, links, members):
         require(False, f"{other} starts or waits for {name}")
 
 
+def check_policy(unit, tmpfiles):
+    """exOS takes its baseline from Macus, in a directory that it cannot write."""
+    variables = dict(value.strip('"').partition("=")[::2] for value in unit.get("Environment", []))
+    for name, value in POLICY.items():
+        require(variables.get(name) == value, f"exos.service does not have {name}={value}")
+    # Another rule could put a baseline there.
+    rules = [rule for rule in tmpfiles if f"{rule['path']}/".startswith(f"{POLICY_DIRECTORY}/")]
+    require(rules == [{"path": POLICY_DIRECTORY, "type": "d", "user": "root", "group": "exos", "mode": "0750"}],
+            f"{POLICY_DIRECTORY} is not made for root and the group exos alone")
+
+
 def check_holder(name, unit, path):
     for key in ("Requires", "After"):
         require(STEP in words(unit, key), f"{name} has state and no {key}={STEP}")
@@ -179,8 +201,22 @@ def resolve(root, path):
     raise ValueError(f"too many links in {path}")
 
 
+def is_policy(path):
+    """Whether a file is a policy document of exOS, under any name."""
+    with path.open("rb") as stream:
+        start = stream.read(64)
+        # JSON can start with any amount of whitespace, so whitespace alone says nothing yet.
+        if start.strip() and not start.lstrip().startswith(b"{"):
+            return False
+        try:
+            document = json.loads(start + stream.read())
+        except (ValueError, RecursionError):
+            return False
+    return isinstance(document, dict) and str(document.get("format")).startswith(POLICY_FORMAT)
+
+
 def check_root(root, system, expected):
-    """The finished disk has the evaluated list, and neither exOS state nor a Macus script."""
+    """The finished disk has the evaluated list, and no exOS state, policy or Macus script."""
     path = resolve(root, f"{system}/{LIST}")
     require(path.is_file(), f"/{LIST} is missing in the image")
     require(path.read_bytes() == expected.encode(), f"/{LIST} in the image differs from the evaluated one")
@@ -193,9 +229,13 @@ def check_root(root, system, expected):
             path = Path(parent) / name
             require(not HELPER.fullmatch(name), f"guest script in the image: {path.relative_to(root)}")
             info = path.lstat()
-            if stat.S_ISREG(info.st_mode) and info.st_size == SIGNING_KEY_SIZE:
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            if info.st_size == SIGNING_KEY_SIZE:
                 require(not path.read_bytes().startswith(SIGNING_KEY),
                         f"signing key in the image: {path.relative_to(root)}")
+            if info.st_size <= POLICY_LIMIT:
+                require(not is_policy(path), f"exOS policy in the image: {path.relative_to(root)}")
 
 
 def main():

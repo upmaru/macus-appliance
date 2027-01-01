@@ -90,6 +90,14 @@ in
         # exOS refuses every request if the seed names another domain.
         domain = "macus.internal";
       };
+      # The most that agents can ever get. Macus delivers it as `baseline.json` in this
+      # directory on the root disk, and exOS only reads it. No image contains one. Without it
+      # exOS runs and refuses every governed operation.
+      policy = {
+        mode = "baseline";
+        issuer = "macus";
+        directory = "/var/lib/exos-policy";
+      };
     };
 
     environment.etc."macus-exos-state".text = lib.concatStrings (lib.mapAttrsToList line cfg.state);
