@@ -265,7 +265,8 @@ def build(args, config, config_sha256, workspace):
                      ("containerd.io", "docker-buildx-plugin", "docker-ce", "docker-ce-cli",
                       "skopeo", "umoci")},
         "helper": {key: config["helper"][key] for key in
-                   ("repository", "commit", "go_version", "sha256", "install_path")},
+                   ("repository", "commit", "go_version", "sha256", "install_path", "loopback_tcp")
+                   if key in config["helper"]},
         "config_sha256": config_sha256,
         "lock_path": config["image"]["lock"],
         "lock_sha256": hashlib.sha256(lock_data).hexdigest(),

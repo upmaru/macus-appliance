@@ -57,8 +57,9 @@ def load_config(path=DEFAULT_CONFIG):
         require(docker_version(pins[name]) == docker["version"],
                 f"docker.pins.{name} must be Docker {docker['version']}")
 
+    capability = {"loopback_tcp": bool} if "loopback_tcp" in config["helper"] else {}
     helper = table(config["helper"], "helper", repository=str, commit=str, path=str,
-                   go_version=str, sha256=str, install_path=str)
+                   go_version=str, sha256=str, install_path=str, **capability)
     require(helper["repository"] == "upmaru/opsmaru-containers", "helper must come from opsmaru-containers")
     require(re.fullmatch(r"[0-9a-f]{40}", helper["commit"]), "helper.commit must be a full commit SHA")
     require(helper["path"] == "priv/exec_bridge", "helper.path must be the library's exec bridge")
