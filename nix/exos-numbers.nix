@@ -6,4 +6,5 @@
 # itself uses fixed numbers below 400.
 {
   exos = 449;
+  exos-incus = 450;
 }

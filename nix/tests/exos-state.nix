@@ -10,6 +10,8 @@ let
   openssl = "${pkgs.openssl}/bin/openssl";
   sqlite = "${pkgs.sqlite}/bin/sqlite3 -readonly";
   helper = "${python} -B ${./guest_helper.py}";
+  ask = "${python} -I ${exos}/nix/tests/provider/ask.py /run/exos-providers/exos-incus/http.sock";
+  curl = "${pkgs.curl}/bin/curl -sk --max-time 5";
   router = "${python} -B ${exos}/nix/tests/router_client.py ${openssl} /tmp/shared/key.pem /run/exos-router/router.sock";
 
   # The names that the scripts have in the seed.
@@ -32,7 +34,7 @@ let
       ${openssl} genpkey -algorithm "''${part%:*}" | ${openssl} pkey -pubout -outform DER | tail -c "''${part#*:}"
     done | encode)
     ${pkgs.jq}/bin/jq -n --arg key "$public" --arg reader "$reader" '{
-      version: 1, host_id: "exos-test", domain: "macus.internal",
+      version: 1, host_id: "exos-test", domain: "macus.internal", targets: ["exos-test", "local"],
       reader: {alg: "X-Wing", public_key: $reader},
       gateways: [{id: "macus", keys: [{key_id: "k1", public_key: $key}]}]
     }' > seed.json
@@ -47,17 +49,18 @@ let
     executable = "${package}/bin/exos_test";
     target = "local";
   };
-  numbers = { exos-test = 450; exos-more = 451; };
+  numbers = { exos-test = 460; exos-more = 461; };
 
+  configured = settings: (import (pkgs.path + "/nixos/lib/eval-config.nix") {
+    system = null;
+    modules = modules ++ [ { nixpkgs.pkgs = pkgs; } ] ++ settings;
+  }).config;
   # The messages of the image's own assertions that fail with these settings.
   refusals = settings: map (a: a.message)
     (lib.filter (a: !a.assertion && lib.hasPrefix "macus.exosState" a.message)
-      (import (pkgs.path + "/nixos/lib/eval-config.nix") {
-        system = null;
-        modules = modules ++ [ { nixpkgs.pkgs = pkgs; } ] ++ settings;
-      }).config.assertions);
+      (configured settings).assertions);
   one = {
-    macus.exosState.numbers.exos-test = 450;
+    macus.exosState.numbers.exos-test = 460;
     services.exos.providers.exos-test = provider null;
   };
 
@@ -91,13 +94,20 @@ let
 in
 assert refusals [ ] == [ ];
 assert refusals [ one ] == [ ];
-assert refusals [ one { macus.exosState.numbers = lib.mkForce { exos = 449; }; } ]
+assert refusals [ one { macus.exosState.numbers = lib.mkForce { exos = 449; exos-incus = 450; }; } ]
   == [ "macus.exosState: exos-test has no fixed number. Add one to nix/exos-numbers.nix." ];
 assert refusals [ one { macus.exosState.numbers.exos-test = lib.mkForce 449; } ]
   == [ "macus.exosState.numbers: two names have the same number." ];
 assert refusals [ one {
   services.exos.providers.exos-test.package = lib.mkForce (package.overrideAttrs { passthru = { }; });
 } ] == [ "macus.exosState: the package of exos-test states no state version." ];
+assert refusals [ { services.exos.incusAccess.stateDirectory = lib.mkForce "/var/lib/exos-incus-access"; } ]
+  == [ "macus.exosState: the certificate for Incus is not in /var/lib/tama-exos/incus-access." ];
+# An earlier image has to refuse a later format of the certificate, which is in the dataset of the key.
+assert (configured [ {
+  services.exos.incusAccess.package =
+    (pkgs.callPackage "${exos}/nix/exos-incus-access.nix" { }).overrideAttrs { passthru.stateVersion = 3; };
+} ]).environment.etc."macus-exos-state".text == "exos 449 1\nexos-incus 450 1\nkeys 0 3\n";
 
 pkgs.testers.runNixOSTest {
   name = "exos-state";
@@ -116,16 +126,25 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = { nodes, ... }: ''
+    import base64
     import hashlib
     import json
     import re
     import shlex
+    import time
 
-    state = ["exos", "keys", "exos-test"]
-    paths = {"exos": "/var/lib/exos", "keys": "/var/lib/tama-exos", "exos-test": "/var/lib/exos-test"}
+    state = ["exos", "keys", "exos-incus", "exos-test"]
+    paths = {name: f"/var/lib/{name}" for name in state} | {"keys": "/var/lib/tama-exos"}
+    versions = {"exos": 1, "exos-incus": 1, "exos-test": 1, "keys": 1}
     step = "tama-exos-state.service"
     key_step = "exos-checkpoint-key.service"
-    units = [step, key_step, "exos.service", "exos-router.service", "exos-test.service"]
+    listener = "exos-incus-listener.service"
+    program = "exos-incus-access.service"
+    # Without the provider for Incus, which runs only while there is a certificate for it.
+    units = [step, key_step, listener, program, "exos.service", "exos-router.service", "exos-test.service"]
+    provider = "exos-incus.service"
+    address = "127.0.0.2:18443"
+    certificate_directory = "/run/exos-incus-access"
     private_key = "/var/lib/tama-exos/checkpoint.der"
     policy_directory = "/var/lib/exos-policy"
 
@@ -229,6 +248,90 @@ pkgs.testers.runNixOSTest {
         """The directory and everything in it, with owner, group and mode."""
         return root.succeed(f"find {policy_directory} -printf '%P %U:%g %m\\n' | sort").splitlines()
 
+    def give_list(root, *projects):
+        """Signs the list of agent projects as the Mac does, and lets the helper hand it over."""
+        claims = {
+            "format": "exos-incus-access/1", "issuer": "macus", "target": "exos-test",
+            "issued_at": time.time_ns() // 1_000_000, "start": helper(root, "access")["start"],
+            "revision": 1, "generation": 1, "projects": projects, "revoked": [],
+        }
+        payload = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()
+        shared = first.shared_dir
+        (shared / "message").write_bytes(b"exos-incus-access/1\0" + payload)
+        root.succeed(
+            "${openssl} pkeyutl -sign -rawin -inkey /tmp/shared/key.pem"
+            " -in /tmp/shared/message -out /tmp/shared/signature"
+        )
+        parts = [base64.urlsafe_b64encode(part).rstrip(b"=") for part in
+                 (payload, (shared / "signature").read_bytes())]
+        (shared / "list").write_bytes(b".".join([b"v1", *parts]))
+        answer = helper(root, "access /tmp/shared/list")
+        t.assertEqual(answer["code"], 200, answer)
+
+    def wait_for_access(root, state, reason=None):
+        """Until the program reports this. It compares itself with Incus once a minute."""
+        for _ in range(120):
+            report = helper(root, "access")
+            if (report["state"], report.get("reason")) == (state, reason):
+                return report
+            root.sleep(1)
+        raise Exception(f"expected {state} and {reason}, but {report}")
+
+    def trusted(root):
+        """The projects of each certificate that Incus accepts, and whether it is limited to them."""
+        listed = json.loads(root.succeed("incus config trust list --format json"))
+        return {entry["fingerprint"]: (entry["restricted"], entry["projects"] or []) for entry in listed}
+
+    def incus_address(root):
+        return root.succeed("incus config get core.https_address").strip()
+
+    def instances(root, project):
+        """Reads the instances of a project through the provider, as exOS would."""
+        body = json.dumps({
+            "provider": "exos-incus", "target": "local", "generation": "1",
+            "operation_id": "incus_instance_list", "contract_version": "1", "input": {"project": project},
+        })
+        return json.loads(root.succeed(f"runuser -u exos -- ${ask} /provider/reads {shlex.quote(body)}"))
+
+    def without_list(root, fingerprint):
+        """What exOS has in Incus after a start of the appliance, before the Mac has sent its list."""
+        report = wait_for_access(root, "waiting")
+        t.assertEqual((report["certificate"]["fingerprint"], report["projects"]), (fingerprint, []))
+        root.wait_until_succeeds(
+            "incus config trust list --format json | ${pkgs.jq}/bin/jq -e 'all(.projects == [] or .projects == null)'",
+            timeout=60,
+        )
+        t.assertEqual(trusted(root), {fingerprint: (True, [])})
+        root.fail(f"test -e {certificate_directory}/provider.json")
+        t.assertEqual(show(root, provider, "ActiveState"), "inactive")
+
+    def provider_works(root, fingerprint):
+        """In the one project that is on the list and restricted, with this certificate."""
+        report = wait_for_access(root, "ready")
+        t.assertEqual(report["certificate"]["fingerprint"], fingerprint)
+        t.assertEqual(report["projects"], ["agents"])
+        t.assertEqual(report["skipped"], [{"project": "open", "reason": "unrestricted"}])
+        t.assertEqual(trusted(root), {fingerprint: (True, ["agents"])})
+        root.wait_until_succeeds(
+            f"${openssl} x509 -in /run/credentials/{provider}/incus-client.crt -outform DER"
+            f" | sha256sum | grep ^{fingerprint}",
+            timeout=60,
+        )
+        root.wait_until_succeeds("test -S /run/exos-providers/exos-incus/http.sock", timeout=60)
+        # exOS itself has checked the provider and offers its operations.
+        root.wait_until_succeeds("journalctl -b -u exos.service | grep 'Provider exos-incus is active'", timeout=60)
+        t.assertEqual(instances(root, "agents")["result"]["count"], 0)
+        # `closed` is restricted and not on the list. `open` is on the list and not restricted.
+        for project in ["closed", "open", "default"]:
+            t.assertIn("error", instances(root, project))
+        pair = f"{certificate_directory}/pair"
+        for project in ["agents", "closed", "open", "default"]:
+            code = root.succeed(
+                f"${curl} --cert {pair}/client.crt --key {pair}/client.key -o /dev/null -w '%{{http_code}}'"
+                f" https://{address}/1.0/projects/{project}"
+            )
+            t.assertIn(code, ["200"] if project == "agents" else ["403", "404"], project)
+
     def digest(root):
         return root.succeed(f"sha256sum < {private_key}").split()[0]
 
@@ -295,8 +398,10 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(show(first, "tama-exos.target", "ActiveState"), "active")
         restart(first)
         t.assertEqual(active(first), [])
-        for unit in units:
+        for unit in [*units, provider]:
             t.assertEqual(show(first, unit, "ConditionResult"), "no", unit)
+        t.assertEqual(helper(first, "access"), {"state": "waiting"})
+        t.assertEqual((incus_address(first), trusted(first)), ("", {}))
         found = first.succeed("ls -d /var/lib/exos* /var/lib/tama-exos /run/tama-exos-state 2>/dev/null || true")
         t.assertEqual(found.split(), [policy_directory])
         t.assertEqual(policy_files(first), [" 0:exos 750"])
@@ -320,10 +425,13 @@ pkgs.testers.runNixOSTest {
     with subtest("Each service has its own dataset, and Incus did not notice"):
         t.assertEqual(active(first), units)
         health = helper(first, "health")
-        t.assertEqual(health["image_versions"], {"exos": 1, "keys": 1, "exos-test": 1})
+        t.assertEqual(health["image_versions"], versions)
         t.assertEqual(health["state_versions"], health["image_versions"])
         t.assertEqual(health["checkpoint_key"]["state"], "present")
-        owners = {"exos": "exos:exos 449:449", "keys": "root:root 0:0", "exos-test": "exos-test:exos-test 450:450"}
+        owners = {
+            "exos": "exos:exos 449:449", "keys": "root:root 0:0",
+            "exos-incus": "exos-incus:exos-incus 450:450", "exos-test": "exos-test:exos-test 460:460",
+        }
         for name, path in paths.items():
             t.assertEqual(first.succeed(f"findmnt -no SOURCE {path}").strip(), f"tama-data/exos/{name}")
             t.assertEqual(first.succeed(f"stat -c '%U:%G %u:%g %a' {path}").strip(), f"{owners[name]} 700")
@@ -348,6 +456,77 @@ pkgs.testers.runNixOSTest {
         first.fail(f"runuser -u nobody -- cat {policy_directory}/baseline.json")
         t.assertEqual(show(first, "exos.service", "MainPID"), process)
         use(first)
+
+    with subtest("Incus listens for exOS at one address, which nothing outside can reach"):
+        t.assertEqual(incus_address(first), address)
+        listening = first.succeed("ss -Hltn 'sport = :18443'").splitlines()
+        t.assertEqual([line.split()[3] for line in listening], [address])
+        first.succeed(f"${curl} https://{address}/1.0")
+        bridge = first.succeed("incus network get incusbr0 ipv4.address").strip()
+        host, prefix = bridge.split("/")
+        for other in ["127.0.0.1", host]:
+            first.fail(f"${curl} https://{other}:18443/1.0")
+        # Stands in for an instance on the bridge.
+        inside = "ip netns exec instance"
+        first.succeed(
+            "ip netns add instance",
+            "ip link add instance0 type veth peer name eth0 netns instance",
+            "ip link set instance0 master incusbr0 up",
+            f"ip -n instance address add {host.rsplit('.', 1)[0]}.250/{prefix} dev eth0",
+            "ip -n instance link set lo up && ip -n instance link set eth0 up",
+            f"ip -n instance route add default via {host}",
+        )
+        first.wait_until_succeeds(f"{inside} ping -c 1 -W 1 {host}", timeout=30)
+        for other in ["127.0.0.2", host]:
+            first.fail(f"{inside} ${curl} https://{other}:18443/1.0")
+        first.succeed("ip netns delete instance")
+        # A container can still publish the usual port of Incus on all addresses.
+        first.succeed("${python} -c 'import socket; socket.create_server((\"\", 8443))'")
+
+    with subtest("Without a list exOS has no certificate, and the provider for Incus does not run"):
+        report = wait_for_access(first, "waiting")
+        t.assertEqual((report["projects"], report.get("certificate")), ([], None))
+        t.assertEqual(trusted(first), {})
+        directory = first.succeed("stat -c '%U:%G %a' /var/lib/tama-exos/incus-access").strip()
+        t.assertEqual(directory, "root:root 700")
+        t.assertEqual((show(first, provider, "ActiveState"), show(first, provider, "ConditionResult")), ("inactive", "no"))
+        incus_works(first)
+
+    with subtest("With the list of the Mac the provider works in a listed and restricted project only"):
+        first.succeed(
+            "incus project create agents -c restricted=true",
+            "incus project create closed -c restricted=true",
+            "incus project create open",
+        )
+        give_list(first, "agents", "open")
+        fingerprint = wait_for_access(first, "ready")["certificate"]["fingerprint"]
+        provider_works(first, fingerprint)
+        # The image build searches the finished disk for keys that start like this.
+        start = first.succeed(f"head -n 1 {certificate_directory}/pair/client.key").strip()
+        t.assertEqual(start, "-----BEGIN EC PRIVATE KEY-----")
+        t.assertEqual(show(first, "incus.service", "MainPID"), incus)
+        use(first)
+
+    with subtest("An address of Incus that somebody else has set stays"):
+        first.succeed("incus config set core.https_address 127.0.0.1:8443")
+        helper(first, "restart")
+        t.assertEqual(incus_address(first), "127.0.0.1:8443")
+        wait_for_access(first, "refused", "listener_conflict")
+        first.wait_until_succeeds(f"test $(systemctl show -P ActiveState {provider}) = inactive", timeout=60)
+        t.assertEqual(active(first), units)
+        first.succeed("incus config unset core.https_address")
+        helper(first, "restart")
+        t.assertEqual(incus_address(first), address)
+        provider_works(first, fingerprint)
+
+    with subtest("Nothing of exOS asks for Incus before the guard of Macus has started it"):
+        first.succeed("systemctl stop tama-bridge.service")
+        restart(first)
+        t.assertEqual(active(first), [unit for unit in units if unit not in (listener, program)])
+        first.succeed("systemctl start tama-bridge.service")
+        helper(first, "restart")
+        t.assertEqual(active(first), units)
+        provider_works(first, fingerprint)
 
     with subtest("One restart of the target restarts all of exOS and nothing else"):
         def runs():
@@ -375,6 +554,15 @@ pkgs.testers.runNixOSTest {
         first.wait_for_unit("tama-bridge.service")
         incus_works(first)
 
+    with subtest("After the restart the same certificate covers nothing until the Mac sends its list again"):
+        without_list(first, fingerprint)
+        # The list from before the restart does not count.
+        answer = helper(first, "access /tmp/shared/list")
+        t.assertEqual((answer["code"], answer["error"]), (422, "wrong_start"))
+        without_list(first, fingerprint)
+        give_list(first, "agents", "open")
+        provider_works(first, fingerprint)
+
     with subtest("No service starts on the root disk, whatever the state step reports"):
         override = f"/run/systemd/system/{step}.d"
         unmount(first, *state)
@@ -383,13 +571,13 @@ pkgs.testers.runNixOSTest {
             f"> {override}/test.conf && systemctl daemon-reload"
         )
         restart(first)
-        t.assertEqual(active(first), [step, "exos-router.service"])
-        for unit in [key_step, "exos-test.service"]:
+        t.assertEqual(active(first), [step, listener, "exos-router.service"])
+        for unit in [key_step, program, provider, "exos-test.service"]:
             t.assertEqual(show(first, unit, "AssertResult"), "no", unit)
         # exOS did not get to its own assertion, because the key step had failed.
         first.succeed("zfs mount tama-data/exos/keys")
         restart(first)
-        t.assertEqual(active(first), [step, key_step, "exos-router.service"])
+        t.assertEqual(active(first), [step, key_step, listener, program, "exos-router.service"])
         t.assertEqual(show(first, "exos.service", "AssertResult"), "no")
         unmount(first, "keys")
         for path in paths.values():
@@ -471,13 +659,13 @@ pkgs.testers.runNixOSTest {
     with subtest("Another root with other users and a new provider has the same state"):
         # As an image would have it whose exOS writes another format.
         text = second.succeed("cat /etc/macus-exos-state")
-        t.assertEqual(text, "exos 449 1\nexos-more 451 1\nexos-test 450 1\nkeys 0 1\n")
+        t.assertEqual(text, "exos 449 1\nexos-incus 450 1\nexos-more 461 1\nexos-test 460 1\nkeys 0 1\n")
         second.succeed("rm /etc/macus-exos-state")
         second.succeed(f"printf %s {shlex.quote(text.replace('exos 449 1', 'exos 449 2'))} > /etc/macus-exos-state")
         # NixOS chose the number of the router, which has no state.
         t.assertNotEqual(second.succeed("id -u exos-router"), router_id)
         health = helper(second, "seed /tmp/shared/seed.json")
-        t.assertEqual(health["state_versions"], {"exos": 2, "keys": 1, "exos-test": 1, "exos-more": 1})
+        t.assertEqual(health["state_versions"], versions | {"exos": 2, "exos-more": 1})
         wait_until_ready(second)
         t.assertEqual(active(second), units)
         t.assertEqual(show(second, "exos-more.service", "ActiveState"), "active")
@@ -486,6 +674,12 @@ pkgs.testers.runNixOSTest {
         t.assertGreaterEqual(journal(second), entries)
         wait_for_policy(second, "active", sha256, 1)
         use(second)
+
+    with subtest("Another root has the same certificate, and no project before the list arrives"):
+        without_list(second, fingerprint)
+        give_list(second, "agents", "open")
+        provider_works(second, fingerprint)
+        t.assertEqual(incus_address(second), address)
 
     with subtest("exOS keeps the baseline that it has when the file is gone, and takes a newer one"):
         second.succeed(f"rm {policy_directory}/baseline.json")
@@ -511,6 +705,7 @@ pkgs.testers.runNixOSTest {
         health = helper(first, "health")
         t.assertEqual((health["state"], health["reason"]), ("refused", "state_newer"))
         t.assertEqual(active(first), ["exos-router.service"])
+        t.assertEqual(show(first, provider, "ActiveState"), "inactive")
         t.assertEqual(ready(first), 503)
         incus_works(first)
         t.assertEqual(first.succeed("zfs get -Ho value tama:exos-state tama-data"), record)

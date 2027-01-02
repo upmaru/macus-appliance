@@ -1,8 +1,9 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 # exOS on the data disk (guest unit contract in docs/image-contract.md). The scripts that
 # mount its datasets come with the Macus seed. This module carries the units and the list of
-# directories, and applies the same rules to every provider that an image enables.
+# directories, and applies the same rules to every provider that an image enables. It also
+# sets up how exOS reaches Incus.
 #
 # Incus, the storage and the bridge must not depend on anything here.
 let
@@ -17,6 +18,14 @@ let
   storage = "tama-storage.service";
   step = "tama-exos-state.service";
   target = "tama-exos.target";
+  bridge = "tama-bridge.service";
+
+  # Where Incus takes the certificate of exOS. The port relay of Macus connects only to
+  # 127.0.0.1, so the Mac cannot reach this address, and a container can publish port 8443.
+  listener = "127.0.0.2:18443";
+  # In the dataset of the key, and not a directory of its own in the list: Macus takes the
+  # user ID 0 only for `keys`.
+  accessDirectory = "${keyDirectory}/incus-access";
 
   member = {
     partOf = [ target ];
@@ -35,6 +44,24 @@ let
     after = [ step ];
     unitConfig.AssertPathIsMountPoint = path;
   };
+
+  # These use the Unix socket of Incus, which would start a daemon that has crashed. Only the
+  # guard of Macus may do that while the appliance starts, and the bridge runs only after the
+  # guard has succeeded.
+  administrator = {
+    requisite = [ bridge ];
+    after = [ bridge "incus.service" ];
+  };
+
+  # Two formats are in the dataset of the key. Both versions only rise, so this rises with
+  # either, and an earlier image refuses what it does not know.
+  both = one: other: if one == null || other == null then null else one + other - 1;
+  state = removeAttrs cfg.state [ "exos-incus-access" ]
+    // lib.optionalAttrs (cfg.state ? keys && cfg.state ? exos-incus-access) {
+      keys = cfg.state.keys // {
+        stateVersion = both cfg.state.keys.stateVersion cfg.state.exos-incus-access.stateVersion;
+      };
+    };
 
   expectedPath = name: if name == "keys" then keyDirectory else "/var/lib/${name}";
   line = name: entry: "${name} ${toString entry.uid} ${toString entry.stateVersion}\n";
@@ -60,6 +87,10 @@ in
         message = "macus.exosState: the image must keep the state of exOS and its signing key.";
       }
       {
+        assertion = (cfg.state.exos-incus-access.path or null) == accessDirectory;
+        message = "macus.exosState: the certificate for Incus is not in ${accessDirectory}.";
+      }
+      {
         assertion = lib.allUnique (lib.attrValues numbers);
         message = "macus.exosState.numbers: two names have the same number.";
       }
@@ -76,7 +107,7 @@ in
         assertion = entry.path == expectedPath name;
         message = "macus.exosState: ${name} is not at ${expectedPath name}, where Macus mounts it.";
       }
-    ]) cfg.state);
+    ]) state);
 
     users.users.exos.uid = numbers.exos;
     users.groups.exos.gid = numbers.exos;
@@ -98,9 +129,20 @@ in
         issuer = "macus";
         directory = "/var/lib/exos-policy";
       };
+      # The only program of exOS with administrator's access to Incus. It makes a certificate
+      # and limits it to the projects in the list that the Mac signs. Without a list there is
+      # no project, and the provider does not run.
+      incusAccess = {
+        enable = true;
+        url = "https://${listener}";
+        authority = "macus";
+        stateDirectory = accessDirectory;
+      };
+      # Macus names this target on every Mac.
+      providers.exos-incus = { enable = true; target = "local"; };
     };
 
-    environment.etc."macus-exos-state".text = lib.concatStrings (lib.mapAttrsToList line cfg.state);
+    environment.etc."macus-exos-state".text = lib.concatStrings (lib.mapAttrsToList line state);
 
     # The guest helper reads the public key here. exOS wants a directory of its own for it.
     systemd.tmpfiles.settings."10-tama-exos" = {
@@ -134,6 +176,47 @@ in
         exos = mkMerge [ member started (stateful "/var/lib/exos") ];
         # It has no state. Without exOS it answers that exOS is unavailable.
         exos-router = mkMerge [ member started ];
+
+        exos-incus-listener = mkMerge [ member started administrator {
+          description = "Address at which Incus takes the certificate of exOS";
+          requires = [ step ];
+          after = [ step ];
+          path = [ "/run/current-system/sw" ];
+          environment = {
+            ADDRESS = listener;
+            INCUS_CONF = "/tmp/incus";
+          };
+          # An address that somebody else has set stays. exos-incus-access reports it.
+          script = ''
+            present=$(incus config get core.https_address)
+            if [ -z "$present" ]; then
+              incus config set core.https_address "$ADDRESS"
+            elif [ "$present" != "$ADDRESS" ]; then
+              echo "Incus keeps its network address $present, so exOS cannot use it." >&2
+            fi
+          '';
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            # The guest helper waits 120 seconds for a restart of the target.
+            TimeoutStartSec = "20s";
+            Restart = "on-failure";
+            RestartSec = "5s";
+            NoNewPrivileges = true;
+            PrivateTmp = true;
+            ProtectHome = true;
+            ProtectSystem = "strict";
+          };
+        } ];
+        # It waits for the address, and looks again if it is not there yet.
+        exos-incus-access = mkMerge [ member started administrator (stateful keyDirectory) {
+          after = [ "exos-incus-listener.service" ];
+          # Outside the sandbox, which needs the directory. One that exists stays as it is, so
+          # that the program sees wrong rights.
+          serviceConfig.ExecStartPre = "+${pkgs.coreutils}/bin/mkdir -p -m 0700 ${accessDirectory}";
+        } ];
+        # Started by its path unit. It restarts the provider when the certificate changes.
+        exos-incus-follow = member;
       }
     ] ++ map (name: {
       ${name} = mkMerge [ member started (stateful "/var/lib/${name}") ];

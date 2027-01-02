@@ -30,9 +30,17 @@ POLICY = {
 # Any version and kind of a policy document, and the largest one that exOS reads.
 POLICY_FORMAT = "exos-policy/"
 POLICY_LIMIT = 256 * 1024
+# exOS's only program with administrator's access to Incus, and what it needs. It keeps its
+# certificate in the dataset of the signing key. The address is not 127.0.0.1, because that
+# one can be reached from the Mac.
+ACCESS = "exos-incus-access"
+ACCESS_DIRECTORY = f"{KEY_DIRECTORY}/incus-access"
+ACCESS_RUN = "/run/exos-incus-access"
+LISTENER = "127.0.0.2:18443"
 STORAGE = "tama-storage.service"
 STEP = "tama-exos-state.service"
 TARGET = "tama-exos.target"
+BRIDGE = "tama-bridge.service"
 NAME = re.compile(r"exos|keys|(?!exos-seed$)(?=.{1,31}$)exos(-[a-z0-9]+)+")
 LINE = re.compile(r"(\S+) (0|[1-9][0-9]{0,4}) ([1-9][0-9]{0,8})")
 # Each makes one unit act on or wait for another one.
@@ -76,6 +84,10 @@ def parse_unit(text):
     return settings
 
 
+def environment(unit):
+    return dict(value.strip('"').partition("=")[::2] for value in unit.get("Environment", []))
+
+
 def words(unit, key):
     return {word for value in unit.get(key, []) for word in value.split()}
 
@@ -95,6 +107,12 @@ def check(facts):
     """Refuses an image whose units or list break the contract. Returns the state versions."""
     entries = parse_list(facts["list"])
     evaluated = {name: (item["uid"], item["stateVersion"]) for name, item in facts["state"].items()}
+    require(ACCESS in evaluated and KEYS in evaluated, f"{ACCESS} or {KEYS} is not enabled")
+    # Two formats are in one dataset. Each version only rises, so the sum tells every change.
+    number, key = evaluated[KEYS]
+    _, access = evaluated.pop(ACCESS)
+    require(key is not None and access is not None, f"{ACCESS} or {KEYS} states no version")
+    evaluated[KEYS] = (number, key + access - 1)
     require(entries == evaluated, "the list differs from the enabled exOS state")
     for name, (number, _) in entries.items():
         path = KEY_DIRECTORY if name == KEYS else f"/var/lib/{name}"
@@ -113,7 +131,8 @@ def check(facts):
     for name in ("exos.service", "exos-checkpoint-key.service", "exos-router.service"):
         require(name in members, f"{name} is missing")
     for name in sorted(members):
-        check_member(name, units[name], facts["units"][name], members)
+        by_path = facts["units"].get(f"{name.removesuffix('.service')}.path", {"wantedBy": []})
+        check_member(name, units[name], facts["units"][name], by_path["wantedBy"], members)
 
     holders = {}
     for name, unit in units.items():
@@ -131,6 +150,7 @@ def check(facts):
     require(f"checkpoint.der:{KEY_DIRECTORY}/checkpoint.der" in credentials,
             "exos.service does not get the signing key")
     check_policy(units["exos.service"], facts["tmpfiles"])
+    check_incus(units, facts["state"][ACCESS])
 
     # Incus, the storage, the bridge and everything else must work without exOS.
     for name, unit in units.items():
@@ -151,7 +171,7 @@ def check_step(unit):
     require(STORAGE in words(unit, "Requires"), f"{STEP} does not require {STORAGE}")
 
 
-def check_member(name, unit, links, members):
+def check_member(name, unit, links, by_path, members):
     # The rules of the image alone make a unit too, also if exOS does not define it.
     require(unit.get("ExecStart"), f"{name} runs nothing")
     conditions = unit.get("ConditionPathExists", [])
@@ -161,20 +181,56 @@ def check_member(name, unit, links, members):
     require(STORAGE in words(unit, "After"), f"{name} can stop after {STORAGE}")
     require(unit.get("TimeoutStopSec") == ["20s"], f"{name} can hold up the export of the pool")
     starters = {*links["wantedBy"], *links["requiredBy"]}
-    require(starters, f"nothing starts {name}")
+    require(starters or by_path, f"nothing starts {name}")
     for other in sorted({*starters, *words(unit, "Before")} - members - {TARGET}):
         require(False, f"{other} starts or waits for {name}")
 
 
 def check_policy(unit, tmpfiles):
     """exOS takes its baseline from Macus, in a directory that it cannot write."""
-    variables = dict(value.strip('"').partition("=")[::2] for value in unit.get("Environment", []))
-    for name, value in POLICY.items():
-        require(variables.get(name) == value, f"exos.service does not have {name}={value}")
+    check_environment("exos.service", unit, POLICY)
     # Another rule could put a baseline there.
     rules = [rule for rule in tmpfiles if f"{rule['path']}/".startswith(f"{POLICY_DIRECTORY}/")]
     require(rules == [{"path": POLICY_DIRECTORY, "type": "d", "user": "root", "group": "exos", "mode": "0750"}],
             f"{POLICY_DIRECTORY} is not made for root and the group exos alone")
+
+
+def check_environment(name, unit, expected):
+    variables = environment(unit)
+    for key, value in expected.items():
+        require(variables.get(key) == value, f"{name} does not have {key}={value}")
+
+
+def check_incus(units, state):
+    """exOS reaches Incus only with the certificate that its access program makes and limits."""
+    require(state["path"] == ACCESS_DIRECTORY and state["uid"] == 0,
+            f"the certificate for Incus is not in {ACCESS_DIRECTORY} for root")
+    access, listener, provider, follow = (
+        f"{name}.service" for name in (ACCESS, "exos-incus-listener", "exos-incus", "exos-incus-follow"))
+    for name in (access, listener, provider, follow):
+        require(name in units, f"{name} is missing")
+    check_environment(access, units[access], {
+        "EXOS_INCUS_ACCESS_URL": f"https://{LISTENER}",
+        "EXOS_INCUS_ACCESS_AUTHORITY": "macus",
+        "EXOS_INCUS_ACCESS_SOCKET": "/var/lib/incus/unix.socket",
+        "EXOS_SEED_FILE": SEED,
+        "STATE_DIRECTORY": ACCESS_DIRECTORY,
+        "RUNTIME_DIRECTORY": ACCESS_RUN,
+    })
+    check_environment(listener, units[listener], {"ADDRESS": LISTENER})
+    require(listener in words(units[access], "After"), f"{access} does not wait for {listener}")
+    # Both use the Unix socket of Incus, which would start a daemon that the guard has given up.
+    for name in (access, listener):
+        for key in ("Requisite", "After"):
+            require(BRIDGE in words(units[name], key), f"{name} has no {key}={BRIDGE}")
+    check_environment(provider, units[provider], {"EXOS_PROVIDER_TARGET": "local"})
+    require(f"{ACCESS_RUN}/provider.json" in units[provider].get("ConditionPathExists", []),
+            f"{provider} starts without a certificate")
+    given = {f"incus.json:{ACCESS_RUN}/provider.json", f"incus-client.crt:{ACCESS_RUN}/pair/client.crt",
+             f"incus-client.key:{ACCESS_RUN}/pair/client.key"}
+    require(words(units[provider], "LoadCredential") == given, f"{provider} does not get its certificate")
+    path = units.get("exos-incus-follow.path", {})
+    require(path.get("PathExists") == [f"{ACCESS_RUN}/changed"], f"nothing tells {provider} of a new certificate")
 
 
 def check_holder(name, unit, path):

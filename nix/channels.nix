@@ -9,14 +9,14 @@ let
 in
 {
   lts = {
-    release = 5;
+    release = 6;
     kernelPackages = pkgs.linuxPackages;
     zfsPackage = pkgs.zfs_2_4;
     incusPackage = pkgs.incus-lts;
   };
 
   stable = {
-    release = 5;
+    release = 6;
     kernelPackages = zfs.withKernelModule pkgs.linuxPackages_latest;
     zfsPackage = zfs.userland;
     incusPackage = pkgs.incus;

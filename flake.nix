@@ -18,6 +18,7 @@
       modules = channel: [
         exos.nixosModules.exos
         exos.nixosModules.providers
+        exos.nixosModules.incus-access
         exos.nixosModules.router
         exos.nixosModules.vz-guest
         ./nix/appliance.nix

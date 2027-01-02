@@ -6,8 +6,11 @@
     guest_helper.py health
     guest_helper.py policy       what became of the baseline
     guest_helper.py policy FILE  stores the baseline that the Mac would send
+    guest_helper.py access       what exOS can use in Incus
+    guest_helper.py access FILE  hands over the signed list that the Mac would send
 
-Prints the exOS part of its health report, or for `policy` the answer that the Mac would get.
+Prints the exOS part of its health report, or for `policy` and `access` the answer that the
+Mac would get.
 The helper only accepts vsock connections from the host, which a VM in a build sandbox does
 not have.
 """
@@ -24,6 +27,13 @@ action, *files = sys.argv[1:]
 if action == "policy":
     answer = bridge.install_exos_policy(Path(files[0]).read_bytes()) if files else bridge.exos_policy()
     print(answer.decode())
+    sys.exit()
+if action == "access":
+    if files:
+        code, answer = bridge.deliver_exos_access(Path(files[0]).read_bytes())
+        print(json.dumps({"code": code, **json.loads(answer)}))
+    else:
+        print(json.dumps(bridge.refresh_exos_access()))
     sys.exit()
 bridge.load_exos_seed()
 if action == "seed":
