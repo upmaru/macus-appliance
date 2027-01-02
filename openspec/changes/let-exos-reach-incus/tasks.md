@@ -2,7 +2,7 @@
 
 P1 to P3 are the names in upmaru/macus. The checks in CI are no evidence for boot, ZFS or hardware of an image.
 
-**The address is open.** The provider cannot use the accepted `127.0.0.2`, see [the design](design.md#open-the-address-of-incus). So the VM test of this change fails at the first use of the provider. To test everything else, a short-lived branch used `127.0.0.1` and was otherwise the same. Its [VM test passed](https://github.com/upmaru/macus-appliance/actions/runs/53287287992) with the real guest helper on x86-64 and the `lts` versions.
+The address of Incus was `127.0.0.2:18443` at first, which the provider refuses. Since 3 January 2027 it is `[::1]:18443`, see [the design](design.md#3-the-listener).
 
 ## 1. Inputs
 
@@ -12,7 +12,7 @@ P1 to P3 are the names in upmaru/macus. The checks in CI are no evidence for boo
 ## 2. Programs and listener (P1, P2)
 
 - [x] 2.1 Turn on the access program and the provider, with the state on the data disk, the number 450 and the version of `keys`. Requires 1.1. Verification: task 3.1, and evaluation tests for another directory and for a higher version.
-- [ ] 2.2 Decide the [address](design.md#open-the-address-of-incus), and set it in a unit of its own, and let it and the access program run only with the bridge. Verification: tasks 3.1 and 4.1.
+- [ ] 2.2 Set the [address](design.md#3-the-listener) in a unit of its own, and let it and the access program run only with the bridge. Verification: tasks 3.1 and 4.1.
 - [x] 2.3 Raise both channels to release 6. Verification: the CI evaluation shows the IDs `exos-26.05-lts-6` and `exos-26.05-stable-6`.
 - [x] 2.4 Describe the units, the state and the address in `docs/image-contract.md`. Verification: review.
 
@@ -23,9 +23,9 @@ P1 to P3 are the names in upmaru/macus. The checks in CI are no evidence for boo
 
 ## 4. VM test (P3)
 
-- [ ] 4.1 Extend the VM test with what [decision 7](design.md#7-the-vm-test) lists. Verification: the test passes in CI with the chosen address.
+- [ ] 4.1 Extend the VM test with what [decision 7](design.md#7-the-vm-test) lists. Verification: the test passes in CI.
 - [x] 4.2 Break each new guard once. Verification: a list of the breaks with the check that failed.
-  - Each was broken alone on a branch with `127.0.0.1`, which is deleted again:
+  - The first seven were each broken alone on a branch with the address `127.0.0.1`, where the [unbroken test passed](https://github.com/upmaru/macus-appliance/actions/runs/53287287992). That branch is deleted again:
 
     | Broken | VM test | Check of the units |
     | --- | --- | --- |

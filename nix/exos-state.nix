@@ -22,7 +22,8 @@ let
 
   # Where Incus takes the certificate of exOS. The port relay of Macus connects only to
   # 127.0.0.1, so the Mac cannot reach this address, and a container can publish port 8443.
-  listener = "127.0.0.2:18443";
+  # Clients check the name, and the certificate of Incus names ::1.
+  listener = "[::1]:18443";
   # In the dataset of the key, and not a directory of its own in the list: Macus takes the
   # user ID 0 only for `keys`.
   accessDirectory = "${keyDirectory}/incus-access";
@@ -89,6 +90,10 @@ in
       {
         assertion = (cfg.state.exos-incus-access.path or null) == accessDirectory;
         message = "macus.exosState: the certificate for Incus is not in ${accessDirectory}.";
+      }
+      {
+        assertion = config.networking.enableIPv6;
+        message = "macus.exosState: Incus listens for exOS at ${listener}, which needs IPv6.";
       }
       {
         assertion = lib.allUnique (lib.attrValues numbers);

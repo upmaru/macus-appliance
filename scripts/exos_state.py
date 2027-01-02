@@ -32,11 +32,11 @@ POLICY_FORMAT = "exos-policy/"
 POLICY_LIMIT = 256 * 1024
 # exOS's only program with administrator's access to Incus, and what it needs. It keeps its
 # certificate in the dataset of the signing key. The address is not 127.0.0.1, because that
-# one can be reached from the Mac.
+# one can be reached from the Mac. It has to be a name in the certificate of Incus.
 ACCESS = "exos-incus-access"
 ACCESS_DIRECTORY = f"{KEY_DIRECTORY}/incus-access"
 ACCESS_RUN = "/run/exos-incus-access"
-LISTENER = "127.0.0.2:18443"
+LISTENER = "[::1]:18443"
 STORAGE = "tama-storage.service"
 STEP = "tama-exos-state.service"
 TARGET = "tama-exos.target"

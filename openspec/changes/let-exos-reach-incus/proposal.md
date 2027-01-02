@@ -10,7 +10,7 @@ This is P1 to P3 of [`add-exos-incus-certificate`](https://github.com/upmaru/mac
 
 - **Access program and provider:** both channels run `exos-incus-access` and `exos-incus`, with the target `local`. They start only with the exOS seed that the Mac delivers.
 - **State:** the certificate is in the dataset of the signing key, on the data disk. The provider gets a dataset of its own and the fixed number 450.
-- **Listener:** a unit sets the address of Incus to `127.0.0.2:18443` if it has none. It never changes another address.
+- **Listener:** a unit sets the address of Incus to `[::1]:18443` if it has none. It never changes another address. The certificate of Incus names `::1`, and nothing outside the appliance can reach it.
 - **Checks:** CI refuses an image without one of these parts, or with other settings.
 - **VM test:** it hands over signed lists with the guest helper of Macus and uses the certificate against a real Incus. It covers a start without a list, a restart and another root.
 - **Inputs:** `flake.lock` moves exOS and Macus to their present `develop`. Only the test uses Macus.

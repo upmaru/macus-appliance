@@ -29,12 +29,17 @@ Each exOS image SHALL run the access program of exOS and its Incus provider for 
 
 ### Requirement: Address of Incus for exOS
 
-Each exOS image SHALL set the network address of Incus to `127.0.0.2:18443` if Incus has none, and SHALL NOT replace another one. Incus SHALL NOT answer there from outside the appliance or from an instance on the bridge.
+Each exOS image SHALL set the network address of Incus to `[::1]:18443` if Incus has none, and SHALL NOT replace another one. The certificate of Incus SHALL name this address, and the provider SHALL check that. Incus SHALL NOT answer there from outside the appliance, through the port relay of Macus or from an instance on the bridge.
 
 #### Scenario: No address yet
 
 - **WHEN** exOS starts with a seed and Incus has no network address
-- **THEN** Incus listens at `127.0.0.2:18443` and at no other address
+- **THEN** Incus listens at `[::1]:18443` and at no other address
+
+#### Scenario: Outside
+
+- **WHEN** the Mac asks the port relay for port 18443, or an instance on the bridge tries it at an address of the appliance
+- **THEN** neither reaches Incus
 
 #### Scenario: Another address
 

@@ -132,7 +132,7 @@ exOS uses Incus with a client certificate that is limited to the projects that t
 | --- | --- |
 | `/var/lib/tama-exos/incus-access` | The access program only, as root with mode `0700`. It holds the key, the certificate and what Incus should have. **No image contains one** |
 | `/run/exos-incus-access/control.sock` | The guest helper hands over the list of projects that the Mac signed, and reads the state |
-| `127.0.0.2:18443` | The address of Incus for this certificate. Nothing outside the appliance reaches it, and no instance does |
+| `[::1]:18443` | The address of Incus for this certificate. Nothing outside the appliance reaches it, and no instance on the bridge does |
 
 - **Before the first list** the program waits and makes no certificate, and the provider does not run. Incus, the bridge and exOS run.
 - **After each later start** the appliance has the same certificate. It covers no project, so the provider can read nothing, until the Mac sends a list for this start.

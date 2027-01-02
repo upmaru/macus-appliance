@@ -1,6 +1,7 @@
 import copy
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -61,7 +62,7 @@ Requisite=tama-bridge.service
 [Service]
 ExecStart=/nix/store/exos-incus-listener-start
 TimeoutStopSec=20s
-Environment="ADDRESS=127.0.0.2:18443"
+Environment="ADDRESS=[::1]:18443"
 """,
     "exos-incus-access.service": f"""{STATEFUL}After=tama-bridge.service incus.service exos-incus-listener.service
 Requisite=tama-bridge.service
@@ -74,7 +75,7 @@ ReadWritePaths=/var/lib/tama-exos/incus-access
 RuntimeDirectory=exos-incus-access
 Environment="EXOS_INCUS_ACCESS_AUTHORITY=macus"
 Environment="EXOS_INCUS_ACCESS_SOCKET=/var/lib/incus/unix.socket"
-Environment="EXOS_INCUS_ACCESS_URL=https://127.0.0.2:18443"
+Environment="EXOS_INCUS_ACCESS_URL=https://[::1]:18443"
 Environment="EXOS_SEED_FILE=/var/lib/exos-seed/seed.json"
 Environment="RUNTIME_DIRECTORY=/run/exos-incus-access"
 Environment="STATE_DIRECTORY=/var/lib/tama-exos/incus-access"
@@ -297,12 +298,12 @@ class ContractTest(unittest.TestCase):
         self.refused("exos-incus.service is missing", without_provider)
 
     def test_incus_listens_where_the_mac_cannot_reach_it(self):
-        for address in ("127.0.0.1:18443", "0.0.0.0:18443", "127.0.0.2:8443"):
+        for address in ("127.0.0.1:18443", "127.0.0.2:18443", "0.0.0.0:18443", "[::]:18443", "[::1]:8443"):
             with self.subTest(address=address):
-                self.refused("does not have EXOS_INCUS_ACCESS_URL=https://127.0.0.2:18443",
-                             self.without("exos-incus-access.service", "127.0.0.2:18443", address))
-                self.refused("does not have ADDRESS=127.0.0.2:18443",
-                             self.without("exos-incus-listener.service", "127.0.0.2:18443", address))
+                self.refused(re.escape("does not have EXOS_INCUS_ACCESS_URL=https://[::1]:18443"),
+                             self.without("exos-incus-access.service", "[::1]:18443", address))
+                self.refused(re.escape("does not have ADDRESS=[::1]:18443"),
+                             self.without("exos-incus-listener.service", "[::1]:18443", address))
 
     def test_settings_of_the_access_program(self):
         name = "exos-incus-access.service"

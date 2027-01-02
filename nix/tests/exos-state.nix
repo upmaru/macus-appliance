@@ -103,6 +103,8 @@ assert refusals [ one {
 } ] == [ "macus.exosState: the package of exos-test states no state version." ];
 assert refusals [ { services.exos.incusAccess.stateDirectory = lib.mkForce "/var/lib/exos-incus-access"; } ]
   == [ "macus.exosState: the certificate for Incus is not in /var/lib/tama-exos/incus-access." ];
+assert refusals [ { networking.enableIPv6 = lib.mkForce false; } ]
+  == [ "macus.exosState: Incus listens for exOS at [::1]:18443, which needs IPv6." ];
 # An earlier image has to refuse a later format of the certificate, which is in the dataset of the key.
 assert (configured [ {
   services.exos.incusAccess.package =
@@ -143,7 +145,7 @@ pkgs.testers.runNixOSTest {
     # Without the provider for Incus, which runs only while there is a certificate for it.
     units = [step, key_step, listener, program, "exos.service", "exos-router.service", "exos-test.service"]
     provider = "exos-incus.service"
-    address = "127.0.0.2:18443"
+    address = "[::1]:18443"
     certificate_directory = "/run/exos-incus-access"
     private_key = "/var/lib/tama-exos/checkpoint.der"
     policy_directory = "/var/lib/exos-policy"
@@ -319,6 +321,9 @@ pkgs.testers.runNixOSTest {
             f" | sha256sum | grep ^{fingerprint}",
             timeout=60,
         )
+        # The provider checks that the certificate of Incus names this address.
+        given = json.loads(root.succeed(f"cat /run/credentials/{provider}/incus.json"))
+        t.assertEqual(given["url"], f"https://{address}")
         root.wait_until_succeeds("test -S /run/exos-providers/exos-incus/http.sock", timeout=60)
         # exOS itself has checked the provider and offers its operations.
         root.wait_until_succeeds("journalctl -b -u exos.service | grep 'Provider exos-incus is active'", timeout=60)
@@ -464,12 +469,33 @@ pkgs.testers.runNixOSTest {
         t.assertEqual(incus_address(first), address)
         listening = first.succeed("ss -Hltn 'sport = :18443'").splitlines()
         t.assertEqual([line.split()[3] for line in listening], [address])
-        first.succeed(f"${curl} https://{address}/1.0")
+        t.assertIn(" ::1/128 ", first.succeed("ip -6 -o address show dev lo"))
+        first.succeed(f"${pkgs.curl}/bin/curl -sS --max-time 5 --cacert /var/lib/incus/server.crt https://{address}/1.0")
+
+        def hosts(device):
+            """Each address of this device as it is in a URL, where a link-local one names its device."""
+            found: list[str] = []
+            for entry in json.loads(first.succeed(f"ip -json address show dev {device}"))[0]["addr_info"]:
+                if entry["family"] == "inet":
+                    found.append(entry["local"])
+                elif entry["local"] != "::1":
+                    zone = f"%25{device}" if entry["scope"] == "link" else ""
+                    found.append(f"[{entry['local']}{zone}]")
+            return found
+
+        def only_the_other_port(inside, addresses):
+            """Something answers at each of these addresses, and Incus does not."""
+            for host in addresses:
+                first.wait_until_succeeds(f"{inside} ${curl} -o /dev/null 'http://{host}:18444/'", timeout=30)
+                first.fail(f"{inside} ${curl} 'https://{host}:18443/1.0'")
+
+        # It answers at every address of the VM, so each of them can be reached.
+        first.succeed(
+            "systemd-run --unit=everywhere ${python} -m http.server --bind :: --directory /var/empty 18444"
+        )
+        # Stands in for an instance on the bridge.
         bridge = first.succeed("incus network get incusbr0 ipv4.address").strip()
         host, prefix = bridge.split("/")
-        for other in ["127.0.0.1", host]:
-            first.fail(f"${curl} https://{other}:18443/1.0")
-        # Stands in for an instance on the bridge.
         inside = "ip netns exec instance"
         first.succeed(
             "ip netns add instance",
@@ -480,9 +506,30 @@ pkgs.testers.runNixOSTest {
             f"ip -n instance route add default via {host}",
         )
         first.wait_until_succeeds(f"{inside} ping -c 1 -W 1 {host}", timeout=30)
-        for other in ["127.0.0.2", host]:
-            first.fail(f"{inside} ${curl} https://{other}:18443/1.0")
-        first.succeed("ip netns delete instance")
+
+        t.assertEqual(hosts("lo"), ["127.0.0.1"])
+        network = [name for name in hosts("eth0") if not name.startswith("[")]
+        t.assertEqual(len(network), 1)
+        t.assertIn(host, hosts("incusbr0"))
+        only_the_other_port("", [*hosts("lo"), *hosts("eth0"), *hosts("incusbr0")])
+        # The port relay, with which the Mac reaches published ports.
+        t.assertEqual([helper(first, f"port {port}") for port in (18444, 18443)], [True, False])
+
+        # The bridge has a link-local IPv6 address only, and the instance names its own device for it.
+        local = [name for name in hosts("incusbr0") if name.startswith("[fe80:")]
+        t.assertEqual(len(local), 1)
+        only_the_other_port(inside, [host, *network, local[0].replace("incusbr0", "eth0")])
+        # Without an own ::1 the instance sends to the bridge, and Linux drops what comes in for ::1.
+        gateway = local[0][1:].split("%")[0]
+        first.succeed(
+            "ip -n instance address delete ::1/128 dev lo",
+            f"ip -n instance -6 route replace default via {gateway} dev eth0",
+        )
+        dropped = "awk '$1 == \"Ip6InHdrErrors\" { print $2 }' /proc/net/dev_snmp6/incusbr0"
+        count = int(first.succeed(dropped))
+        first.fail(f"{inside} ${curl} https://{address}/1.0")
+        t.assertGreater(int(first.succeed(dropped)), count)
+        first.succeed("ip netns delete instance", "systemctl stop everywhere.service")
         # A container can still publish the usual port of Incus on all addresses.
         first.succeed("${python} -c 'import socket; socket.create_server((\"\", 8443))'")
 
