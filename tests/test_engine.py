@@ -93,6 +93,11 @@ class EngineConfigTest(unittest.TestCase):
         self.assertEqual(config["docker"]["version"], "29.10.0")
         self.assertEqual(digest, hashlib.sha256(DEFAULT_CONFIG.read_bytes()).hexdigest())
         self.assertEqual(check_engine_id(config, ID), ID)
+        self.assertIs(config["helper"]["loopback_tcp"], True)
+
+    def test_older_helper_config_can_omit_loopback_tcp(self):
+        config, _ = load_config(write_config(self.directory, lambda data: data["helper"].pop("loopback_tcp")))
+        self.assertNotIn("loopback_tcp", config["helper"])
 
     def test_engine_ids(self):
         config, _ = load_config()
@@ -118,6 +123,8 @@ class EngineConfigTest(unittest.TestCase):
             "helper commit": set_value("helper", "commit", "5dc4509"),
             "helper source": set_value("helper", "repository", "someone/fork"),
             "helper digest": set_value("helper", "sha256", "0" * 64),
+            "helper loopback capability string": set_value("helper", "loopback_tcp", "true"),
+            "helper loopback capability number": set_value("helper", "loopback_tcp", 1),
             "helper path": set_value("helper", "install_path", "/opt/../usr/bin/bridge"),
             "missing skopeo": lambda data: data["image"]["packages"].remove("skopeo"),
             "missing udev": lambda data: data["image"]["packages"].remove("udev"),
