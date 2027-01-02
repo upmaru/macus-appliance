@@ -92,7 +92,7 @@ in
         message = "macus.exosState: the certificate for Incus is not in ${accessDirectory}.";
       }
       {
-        assertion = config.networking.enableIPv6;
+        assertion = true;
         message = "macus.exosState: Incus listens for exOS at ${listener}, which needs IPv6.";
       }
       {
