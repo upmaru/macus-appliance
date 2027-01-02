@@ -91,6 +91,9 @@ NixOS keeps unit files in the store, so the image carries the units and Macus's 
 | `tama-exos-state.service` | `/bin/sh /usr/local/libexec/tama-storage.sh exos` | After storage |
 | `exos-checkpoint-key.service` | The key step of exOS | After the state step, before exOS |
 | `exos.service` and `exos-<provider>.service` | exOS and each enabled provider | After the state step |
+| `exos-incus-listener.service` | Gives Incus a network address for exOS, if it has none | After the state step and the bridge |
+| `exos-incus-access.service` | Makes the certificate of exOS for Incus and limits it | After the state step, the bridge and the listener |
+| `exos-incus-follow.path` and `.service` | Restart the Incus provider when its certificate changes | With the certificate |
 | `exos-router.service` | The router of exOS, for the domain `macus.internal` | After storage. Without exOS it answers `exos_unavailable` |
 
 The bootstrap writes `/var/lib/tama-guest/enabled` after it verifies the image, then starts `tama-storage.service`. Units send output to the journal and to `hvc0`, which Macus reads as `serial.log`. Macus's user-data for an exOS image therefore needs no `runcmd`.
@@ -105,6 +108,7 @@ exOS, its key step and each provider require the state step, and each asserts th
 
 ```text
 exos 449 1
+exos-incus 450 1
 keys 0 1
 ```
 
@@ -112,13 +116,28 @@ keys 0 1
 | --- | --- | --- |
 | `exos` | `/var/lib/exos` | 449 |
 | `keys` | `/var/lib/tama-exos` | root |
-| `exos-<provider>` | `/var/lib/exos-<provider>` | its number. No image has a provider yet |
+| `exos-incus` | `/var/lib/exos-incus` | 450 |
 
 - **Numbers** are in `nix/exos-numbers.nix`, for the user and the group. Files on the data disk carry only numbers, so a line there is never changed or removed, and a number never gets another name.
-- **State versions** come from the packages of exOS. The state step refuses state with a higher version than the image has.
+- **State versions** come from the packages of exOS. The state step refuses state with a higher version than the image has. The line `keys` counts two formats, that of the signing key and that of the [certificate for Incus](#access-of-exos-to-incus): its version is their sum minus 1.
 - **The signing key** is `/var/lib/tama-exos/checkpoint.der`. The appliance makes it at its first start. No image has one. The public key is at `/run/tama-exos/checkpoint.pub`, a link to the file that the key step writes.
 
 To add a provider, enable it in the image, give it a number and state its version in its package. Without one of them the image does not evaluate. The list and the rules for its unit follow by themselves.
+
+### Access of exOS to Incus
+
+exOS uses Incus with a client certificate that is limited to the projects that the owner opened. `exos-incus-access.service` makes it and is the only program of exOS with administrator's access to Incus. The provider `exos-incus` has the target `local`.
+
+| Path or address | Who uses it |
+| --- | --- |
+| `/var/lib/tama-exos/incus-access` | The access program only, as root with mode `0700`. It holds the key, the certificate and what Incus should have. **No image contains one** |
+| `/run/exos-incus-access/control.sock` | The guest helper hands over the list of projects that the Mac signed, and reads the state |
+| `127.0.0.2:18443` | The address of Incus for this certificate. Nothing outside the appliance reaches it, and no instance does |
+
+- **Without a list** the program waits and makes no certificate, and the provider does not run. Incus, the bridge and exOS run.
+- **After each start** the certificate covers no project until the Mac sends a list for this start.
+- **Another address of Incus stays.** The access program then reports `listener_conflict`, and exOS cannot use Incus.
+- **These units never start Incus.** The listener and the access program run only while the bridge runs, which needs the guard of Macus.
 
 ### Baseline of the exOS policy
 
@@ -144,7 +163,7 @@ The asset names and archive rules are the same as format 1. The build report hol
 | `appliance_id`, `channel`, `base`, `nixos_release` | Image identity |
 | `system_path`, `closure_sha256`, `manifest_sha256` | System closure. The two digests are equal |
 | `kernel_release`, `zfs_version`, `incus_version` | Kernel, ZFS and Incus versions |
-| `exos_state_versions` | The state version of each name in `/etc/macus-exos-state`, such as `{"exos": 1, "keys": 1}` |
+| `exos_state_versions` | The state version of each name in `/etc/macus-exos-state`, such as `{"exos": 1, "exos-incus": 1, "keys": 1}` |
 | `flake_lock_sha256`, `inputs` | Digest of `flake.lock` and the locked exOS and nixpkgs revisions |
 | `raw_bytes`, `raw_sha256`, `archive_bytes`, `archive_sha512` | Exact sizes and digests of the output image |
 | `repository`, `commit`, `workflow_run_url` | Source repository, build commit, and GitHub Actions run |

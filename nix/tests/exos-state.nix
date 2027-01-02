@@ -320,7 +320,8 @@ pkgs.testers.runNixOSTest {
         root.wait_until_succeeds("test -S /run/exos-providers/exos-incus/http.sock", timeout=60)
         # exOS itself has checked the provider and offers its operations.
         root.wait_until_succeeds("journalctl -b -u exos.service | grep 'Provider exos-incus is active'", timeout=60)
-        t.assertEqual(instances(root, "agents")["result"]["count"], 0)
+        answer = instances(root, "agents")
+        t.assertEqual(answer.get("result", {}).get("count"), 0, answer)
         # `closed` is restricted and not on the list. `open` is on the list and not restricted.
         for project in ["closed", "open", "default"]:
             t.assertIn("error", instances(root, project))
