@@ -130,8 +130,8 @@ in
         directory = "/var/lib/exos-policy";
       };
       # The only program of exOS with administrator's access to Incus. It makes a certificate
-      # and limits it to the projects in the list that the Mac signs. Without a list there is
-      # no project, and the provider does not run.
+      # and limits it to the projects in the list that the Mac signs. After each start it covers
+      # no project until the list arrives.
       incusAccess = {
         enable = true;
         url = "https://${listener}";

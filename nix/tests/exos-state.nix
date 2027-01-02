@@ -302,8 +302,10 @@ pkgs.testers.runNixOSTest {
             timeout=60,
         )
         t.assertEqual(trusted(root), {fingerprint: (True, [])})
-        root.fail(f"test -e {certificate_directory}/provider.json")
-        t.assertEqual(show(root, provider, "ActiveState"), "inactive")
+        # The provider has its certificate again and can read nothing with it.
+        root.wait_until_succeeds("test -S /run/exos-providers/exos-incus/http.sock", timeout=60)
+        for project in ["agents", "closed", "open", "default"]:
+            t.assertIn("error", instances(root, project))
 
     def provider_works(root, fingerprint):
         """In the one project that is on the list and restricted, with this certificate."""

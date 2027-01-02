@@ -8,7 +8,7 @@ Each exOS image SHALL run the access program of exOS and its Incus provider for 
 
 #### Scenario: No list
 
-- **WHEN** an appliance has a seed and the Mac has sent no list
+- **WHEN** an appliance has a seed and no certificate yet, and the Mac has sent no list
 - **THEN** the program reports `waiting`, Incus knows no certificate of exOS, and the provider does not run
 - **AND** Incus, the bridge and exOS run
 
@@ -20,7 +20,7 @@ Each exOS image SHALL run the access program of exOS and its Incus provider for 
 #### Scenario: Restart
 
 - **WHEN** the appliance starts again
-- **THEN** it has the same certificate, which covers no project until the Mac sends a list for this start
+- **THEN** it has the same certificate, with which the provider can read in no project until the Mac sends a list for this start
 
 #### Scenario: New root
 

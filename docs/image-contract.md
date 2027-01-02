@@ -134,8 +134,8 @@ exOS uses Incus with a client certificate that is limited to the projects that t
 | `/run/exos-incus-access/control.sock` | The guest helper hands over the list of projects that the Mac signed, and reads the state |
 | `127.0.0.2:18443` | The address of Incus for this certificate. Nothing outside the appliance reaches it, and no instance does |
 
-- **Without a list** the program waits and makes no certificate, and the provider does not run. Incus, the bridge and exOS run.
-- **After each start** the certificate covers no project until the Mac sends a list for this start.
+- **Before the first list** the program waits and makes no certificate, and the provider does not run. Incus, the bridge and exOS run.
+- **After each later start** the appliance has the same certificate. It covers no project, so the provider can read nothing, until the Mac sends a list for this start.
 - **Another address of Incus stays.** The access program then reports `listener_conflict`, and exOS cannot use Incus.
 - **These units never start Incus.** The listener and the access program run only while the bridge runs, which needs the guard of Macus.
 
