@@ -2,7 +2,21 @@
 
 ## Context
 
-The owner accepted the design in upmaru/macus: [`add-exos-incus-certificate`](https://github.com/upmaru/macus/blob/develop/openspec/changes/add-exos-incus-certificate/design.md). It names the work here P1 (programs), P2 (listener) and P3 (VM test). This change adds no decision for the owner. It records how the image does its part.
+The owner accepted the design in upmaru/macus: [`add-exos-incus-certificate`](https://github.com/upmaru/macus/blob/develop/openspec/changes/add-exos-incus-certificate/design.md). It names the work here P1 (programs), P2 (listener) and P3 (VM test). This change records how the image does its part. The VM test found that the accepted address does not work yet, which needs a [decision of the owner](#open-the-address-of-incus).
+
+## Open: the address of Incus
+
+**The provider cannot use `127.0.0.2`.** The certificate of Incus is made for its host name, `127.0.0.1` and `::1`. `opsmaru_incus`, with which the provider connects, always compares the address with these names, also when it knows the fingerprint of the certificate. So it refuses the connection, and the provider answers `incus_unavailable`. This change still has the accepted address, so its VM test fails at the first use of the provider.
+
+| Address | Works | The Mac can reach it | Needs |
+| --- | --- | --- | --- |
+| **`[::1]:18443`** (recommended) | After a small fix | No. The port relay connects only to `127.0.0.1` | `opsmaru_incus` opens an IPv6 connection for an IPv6 address, which it does not do today. A release of it, and exOS with that release |
+| `127.0.0.1:18443` | Yes, as it is | **Yes**, through the port relay. Incus then tells it what it tells everybody, and nothing more without the key | Accepting that, or a rule in the port relay of Macus |
+| `127.0.0.2:18443` | Only if the name check changes | No | A setting in `opsmaru_incus` for the expected name, a release of it, and exOS with that setting |
+
+`[::1]` keeps both reasons for the accepted address: the Mac cannot reach it, and containers can publish port 8443. It also leaves the check of the name as it is. The design in upmaru/macus has to name the chosen address.
+
+With `127.0.0.1` in place of the accepted address, and nothing else changed, the whole VM test passes.
 
 | Fixed by | What |
 | --- | --- |
